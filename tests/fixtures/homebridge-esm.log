@@ -1,3 +1,0 @@
-[12/20/2026, 9:00:01 AM] Initializing HAP-NodeJS v1.0.0...
-Error [ERR_REQUIRE_ESM]: require() of ES Module /usr/local/lib/node_modules/homebridge-config-ui-x/dist/main.js not supported.
-Node.js v21.7.3

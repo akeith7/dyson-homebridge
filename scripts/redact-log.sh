@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# Removes pairing codes, serial numbers and other home-specific details
-# from a Homebridge log, so you can paste it into a bug report.
+# Removes your MyDyson token, pairing codes, serial numbers and other
+# home-specific details from a Matterbridge log, so you can paste it into
+# a bug report.
 #
 # Usage: scripts/redact-log.sh [log-file] > redacted.log
 #        scripts/redact-log.sh < log-file
 #
-# The log has no passwords or tokens, but it prints Matter and HomeKit
-# pairing codes and the vacuum's serial number. This hides those, plus
+# The plugin logs your MyDyson token when you sign in, and Matterbridge
+# prints Matter pairing codes. This hides those, plus serial numbers,
 # email addresses, MAC-style IDs and setup URIs. Read the result before
 # you share it: no pattern list catches everything.
 set -euo pipefail
@@ -27,6 +28,7 @@ LOWER_HALF=$'\xe2\x96\x84'   # ▄
 sed -E \
   -e $'s/\033\\[[0-9;]*m//g' \
   -e "s/.*(${FULL_BLOCK}|${UPPER_HALF}|${LOWER_HALF}).*/[QR code removed]/" \
+  -e 's/(authorisation (complete|started):?[[:space:]]*).*/\1<redacted>/' \
   -e 's/MT:[A-Z0-9.-]+/MT:<redacted>/g' \
   -e 's/X-HM:\/\/[A-Za-z0-9]+/X-HM:\/\/<redacted>/g' \
   -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<email>/g' \

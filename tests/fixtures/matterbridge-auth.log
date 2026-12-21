@@ -1,0 +1,6 @@
+[08:00:00.010] [Matterbridge] Matterbridge started at 12/21/2026, 8:00:00 AM
+[08:00:02.000] [Dyson Robot] MyDyson account requires authorisation
+[08:00:10.000] [Dyson Robot] Account authorisation started: 0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0
+[08:00:10.001] [Dyson Robot] Check your email (and spam filters) for a MyDyson message containing an OTP code
+[08:00:10.002] [Dyson Robot] Enter the OTP code and click SUBMIT CODE to complete authorisation
+[08:00:11.000] [Matterbridge] Port 8283 is already in use

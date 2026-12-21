@@ -1,16 +1,17 @@
-# Homebridge data is specific to your home: passwords, tokens, pairing
-# codes, serial numbers and maps. Never commit it.
+# Matterbridge (and Homebridge) data is specific to your home: passwords,
+# tokens, Matter pairing keys, serial numbers and maps. Never commit it.
+.matterbridge/
+.mattercert/
+Matterbridge/
+*.config.json
 .homebridge/
 config.json
-config.json.*
 auth.json
 .uix-secrets
-.uix-dashboard.json
 backups/
 persist/
-accessories/
-cleans/
 *.log
+*.err
 !tests/fixtures/*.log
 
 # macOS

@@ -4,15 +4,30 @@
 # no mapfile, no ${var,,}.
 # shellcheck disable=SC2034  # constants used by the scripts that source this
 
-HOMEBRIDGE_DIR="${HOMEBRIDGE_DIR:-$HOME/.homebridge}"
-HOMEBRIDGE_LOG="${HOMEBRIDGE_LOG:-$HOMEBRIDGE_DIR/homebridge.log}"
-HOMEBRIDGE_UI_URL="${HOMEBRIDGE_UI_URL:-http://localhost:8581}"
-PLUGIN_NAME="homebridge-dyson-vis-nav"
+PLUGIN_NAME="matterbridge-dyson-robot"
+MATTERBRIDGE_MIN_VERSION="3.11.2"   # matterbridge-dyson-robot's peer requirement
 NODE_MAJOR_DEFAULT=24
 NODE_MAJORS_SUPPORTED="22 24 26"
-HOMEBRIDGE_MIN_VERSION="2.4.0"
-# Where hb-service puts its launchd job on macOS.
-LAUNCHD_PLIST="${LAUNCHD_PLIST:-/Library/LaunchDaemons/com.homebridge.server.plist}"
+# Oldest release of each major that matterbridge-dyson-robot accepts.
+NODE_MIN_22="22.23.2"
+NODE_MIN_24="24.21.0"
+NODE_MIN_26="26.10.0"
+
+# Matterbridge keeps its data under this home: .matterbridge (settings,
+# plugin configs, Matter pairings), .mattercert and Matterbridge (plugins).
+MB_HOME="${MB_HOME:-$HOME}"
+MB_DIR="${MB_DIR:-$MB_HOME/.matterbridge}"
+MB_CERT_DIR="${MB_CERT_DIR:-$MB_HOME/.mattercert}"
+MB_PLUGIN_CONFIG="${MB_PLUGIN_CONFIG:-$MB_DIR/$PLUGIN_NAME.config.json}"
+MB_LOG_DIR="${MB_LOG_DIR:-$HOME/Library/Logs/Matterbridge}"
+MB_LOG="${MB_LOG:-$MB_LOG_DIR/matterbridge.log}"
+MB_ERR="${MB_ERR:-$MB_LOG_DIR/matterbridge.err}"
+MB_UI_URL="${MB_UI_URL:-http://localhost:8283}"
+
+# The launchd job. The label matches Matterbridge's own macOS docs, so
+# their launchctl commands work too.
+LAUNCHD_LABEL="matterbridge"
+LAUNCHD_PLIST="${LAUNCHD_PLIST:-/Library/LaunchDaemons/matterbridge.plist}"
 
 DRY_RUN="${DRY_RUN:-0}"
 
@@ -42,12 +57,12 @@ print_help() {
   awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$1"
 }
 
-# Paths of other node binaries on PATH that sudo could pick up, one per line.
+is_macos() { [ "$(uname -s)" = "Darwin" ]; }
+
+# Paths of other node binaries on PATH, one per line.
 other_nodes() {
   which -a node 2>/dev/null | grep -E '^(/opt/homebrew|/usr/local)/bin/node$' || true
 }
-
-is_macos() { [ "$(uname -s)" = "Darwin" ]; }
 
 # Major version from a string such as "v24.11.0" or "24.11.0".
 node_major() {
@@ -70,10 +85,27 @@ version_ge() {
   for i in 1 2 3; do
     ai="$(printf '%s' "$a" | cut -d. -f"$i")"; bi="$(printf '%s' "$b" | cut -d. -f"$i")"
     ai="${ai:-0}"; bi="${bi:-0}"
+    case "$ai$bi" in *[!0-9]*) return 1 ;; esac
     if [ "$ai" -gt "$bi" ]; then return 0; fi
     if [ "$ai" -lt "$bi" ]; then return 1; fi
   done
   return 0
+}
+
+# Oldest accepted release for a major version, or empty if unsupported.
+node_min_for_major() {
+  case "$1" in
+    22) printf '%s\n' "$NODE_MIN_22" ;;
+    24) printf '%s\n' "$NODE_MIN_24" ;;
+    26) printf '%s\n' "$NODE_MIN_26" ;;
+  esac
+}
+
+# True when a Node.js version ("v24.21.0") is new enough for the plugin.
+node_version_ok() {
+  local min
+  min="$(node_min_for_major "$(node_major "$1")")"
+  [ -n "$min" ] && version_ge "$1" "$min"
 }
 
 # Load nvm into this shell. Returns 1 when nvm isn't installed.
@@ -91,7 +123,7 @@ load_nvm() {
   return 1
 }
 
-# Absolute path of nvm's node for a major version, or empty.
+# Absolute path of nvm's newest node for a major version, or empty.
 nvm_node_path() {
   local major="${1:-$NODE_MAJOR_DEFAULT}"
   set +u
@@ -99,34 +131,138 @@ nvm_node_path() {
   set -u
 }
 
-# Paths to node, npm and hb-service that sit next to each other in one
-# Node install, so sudo can't swap in Homebrew's Node.
+# Set NODE, NODE_BIN, NPM and MB: node, npm and matterbridge from one
+# Node install, so nothing can swap in Homebrew's Node.
 resolve_toolchain() {
   NODE="$(nvm_node_path "${1:-$NODE_MAJOR_DEFAULT}")"
   if [ -z "$NODE" ] || [ ! -x "$NODE" ]; then
-    NODE=""; NODE_BIN=""; NPM=""; HB=""
+    NODE=""; NODE_BIN=""; NPM=""; MB=""
     return 1
   fi
   NODE_BIN="$(dirname "$NODE")"
   NPM="$NODE_BIN/npm"
-  HB="$NODE_BIN/hb-service"
-  export NODE NODE_BIN NPM HB
+  MB="$NODE_BIN/matterbridge"
+  export NODE NODE_BIN NPM MB
 }
 
-# The node binary the launchd job runs, read from its plist. Empty if none.
-service_node_path() {
-  [ -r "$LAUNCHD_PLIST" ] || return 0
-  if command -v plutil >/dev/null 2>&1; then
-    plutil -extract ProgramArguments.0 raw -o - "$LAUNCHD_PLIST" 2>/dev/null && return 0
+# Version of a global package installed next to NODE, or empty.
+pkg_version() {
+  local pj="$NODE_BIN/../lib/node_modules/$1/package.json"
+  [ -f "$pj" ] || return 0
+  "$NODE" -p "require(process.argv[1]).version" "$pj" 2>/dev/null || true
+}
+
+# Value of a top-level <key> in the launchd plist (first <string> after it,
+# or the first <string> of an array). Empty if missing.
+plist_value() {
+  local key="$1" file="${2:-$LAUNCHD_PLIST}"
+  [ -r "$file" ] || return 0
+  awk -v key="$key" '
+    index($0, "<key>" key "</key>") { found = 1; next }
+    found && /<string>/ {
+      sub(/.*<string>/, ""); sub(/<\/string>.*/, ""); print; exit
+    }
+    found && /<key>/ { exit }
+  ' "$file"
+}
+
+# The node binary the launchd job runs. Empty if there's no job.
+service_node_path() { plist_value ProgramArguments; }
+
+# Escape a string for an XML plist.
+xml_escape() {
+  printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'
+}
+
+# Print the launchd job for Matterbridge. It starts at boot (no login
+# needed), runs as you rather than root, and names nvm's Node directly.
+render_plist() {
+  local node="$1" mb="$2" user="$3" home="$4"
+  local path_env log err
+  path_env="$(dirname "$node"):/usr/bin:/bin:/usr/sbin:/sbin"
+  node="$(xml_escape "$node")"; mb="$(xml_escape "$mb")"; user="$(xml_escape "$user")"
+  home="$(xml_escape "$home")"; path_env="$(xml_escape "$path_env")"
+  log="$(xml_escape "$MB_LOG")"; err="$(xml_escape "$MB_ERR")"
+  cat <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>$LAUNCHD_LABEL</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>$node</string>
+		<string>$mb</string>
+		<string>--homedir</string>
+		<string>$home</string>
+		<string>--service</string>
+		<string>--nosudo</string>
+	</array>
+	<key>UserName</key>
+	<string>$user</string>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key>
+		<string>$path_env</string>
+		<key>HOME</key>
+		<string>$home</string>
+	</dict>
+	<key>WorkingDirectory</key>
+	<string>$home</string>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>StandardOutPath</key>
+	<string>$log</string>
+	<key>StandardErrorPath</key>
+	<string>$err</string>
+</dict>
+</plist>
+EOF
+}
+
+# Write the launchd job and (re)load it. Needs NODE and MB set.
+install_service() {
+  local tmp
+  tmp="$(mktemp)"
+  render_plist "$NODE" "$MB" "$(id -un)" "$MB_HOME" > "$tmp"
+  # The log files must exist and belong to you before launchd opens them.
+  run mkdir -p "$MB_LOG_DIR"
+  run touch "$MB_LOG" "$MB_ERR"
+  if [ -f "$LAUNCHD_PLIST" ]; then
+    run sudo launchctl bootout "system/$LAUNCHD_LABEL" || true
   fi
-  # Fallback: first <string> inside ProgramArguments.
-  sed -n '/<key>ProgramArguments<\/key>/,/<\/array>/p' "$LAUNCHD_PLIST" \
-    | sed -n 's:.*<string>\(.*\)</string>.*:\1:p' | head -n 1
+  run sudo install -m 644 -o root -g wheel "$tmp" "$LAUNCHD_PLIST"
+  rm -f "$tmp"
+  run sudo launchctl bootstrap system "$LAUNCHD_PLIST"
+  run sudo launchctl enable "system/$LAUNCHD_LABEL"
 }
 
-# Homebridge version installed under the given npm, or empty.
-installed_pkg_version() {
-  local npm="$1" pkg="$2"
-  "$npm" ls -g --depth=0 "$pkg" 2>/dev/null \
-    | sed -n "s/.*${pkg}@\([0-9][0-9A-Za-z.+-]*\).*/\1/p" | head -n 1
+# True when the launchd job on disk matches what install_service writes.
+service_up_to_date() {
+  [ -r "$LAUNCHD_PLIST" ] || return 1
+  local tmp rc
+  tmp="$(mktemp)"
+  render_plist "$NODE" "$MB" "$(id -un)" "$MB_HOME" > "$tmp"
+  cmp -s "$tmp" "$LAUNCHD_PLIST"; rc=$?
+  rm -f "$tmp"
+  return "$rc"
+}
+
+# Restrict Matterbridge's data to your account: it holds your MyDyson
+# password and token, and the keys of your Matter pairings.
+protect_data() {
+  local d
+  for d in "$MB_DIR" "$MB_CERT_DIR"; do
+    if [ -d "$d" ]; then run chmod 700 "$d"; fi
+  done
+  if [ -f "$MB_PLUGIN_CONFIG" ]; then run chmod 600 "$MB_PLUGIN_CONFIG"; fi
+  return 0
+}
+
+# Permission bits of a file, on macOS or Linux.
+file_mode() {
+  stat -f '%Lp' "$1" 2>/dev/null || stat -c '%a' "$1" 2>/dev/null
 }

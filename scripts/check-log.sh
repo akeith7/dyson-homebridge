@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Reads the Homebridge log and explains the messages the guide covers:
-# what each one means and what to do. Most of them are normal.
+# Reads the Matterbridge log and explains the messages that matter for a
+# Dyson robot: what each one means and what to do.
 #
-# Usage: scripts/check-log.sh [options] [log-file]
-#   --lines <n>   Read the last n lines (default 5000)
-#   --all         Read the whole log
+# Usage: scripts/check-log.sh [options] [log-file ...]
+#   --lines <n>   Read the last n lines of each file (default 5000)
+#   --all         Read whole files
 #   -h, --help    Show this help
 #
-# Default log file: ~/.homebridge/homebridge.log
+# Default log files: ~/Library/Logs/Matterbridge/matterbridge.log and .err
 # Excerpts are passed through redact-log.sh, so they're safe to share.
 set -euo pipefail
 
@@ -16,7 +16,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/lib/common.sh"
 
 LINES_TO_READ=5000
-LOG_FILE=""
+FILES=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -24,39 +24,52 @@ while [ $# -gt 0 ]; do
     --all) LINES_TO_READ=0 ;;
     -h|--help) print_help "${BASH_SOURCE[0]}"; exit 0 ;;
     -*) die "Unknown option: $1" ;;
-    *) LOG_FILE="$1" ;;
+    *) FILES="$FILES
+$1" ;;
   esac
   shift
 done
-LOG_FILE="${LOG_FILE:-$HOMEBRIDGE_LOG}"
-[ -r "$LOG_FILE" ] || die "Can't read $LOG_FILE. Is Homebridge installed and has it started once?"
+if [ -z "$FILES" ]; then
+  FILES="
+$MB_LOG
+$MB_ERR"
+fi
 
 TMP="$(mktemp)"
 trap 'rm -f "$TMP"' EXIT
-if [ "$LINES_TO_READ" = "0" ]; then
-  # Strip ANSI colors so patterns match.
-  sed -E $'s/\033\\[[0-9;]*m//g' "$LOG_FILE" > "$TMP"
-else
-  tail -n "$LINES_TO_READ" "$LOG_FILE" | sed -E $'s/\033\\[[0-9;]*m//g' > "$TMP"
+while IFS= read -r f; do
+  [ -n "$f" ] || continue
+  [ -r "$f" ] || continue
+  if [ "$LINES_TO_READ" = "0" ]; then cat "$f"; else tail -n "$LINES_TO_READ" "$f"; fi
+done <<EOF | sed -E $'s/\033\\[[0-9;]*m//g' > "$TMP"
+$FILES
+EOF
+if [ ! -s "$TMP" ]; then
+  die "Nothing to read in:$(printf '%s' "$FILES" | tr '\n' ' '). Has Matterbridge started once?"
 fi
 
 redact() { "$BASH" "$SCRIPT_DIR/redact-log.sh"; }
 
 # level @@ pattern (ERE) @@ what it means @@ what to do
-# Levels: error (needs action), action (do something on the vacuum),
-# normal (expected, nothing to do), tip (optional).
-KNOWN_MESSAGES='error@@ERR_REQUIRE_ESM@@The service runs on a Node.js older than 22.@@Reinstall the service with Node.js 24 named: scripts/hb.sh reinstall
-normal@@Plugin management is not supported on your platform@@hb-service add does not work on macOS.@@Install plugins with npm instead: scripts/setup.sh does this.
-normal@@This command must be executed using sudo on macOS@@Restarting the service needs admin rights.@@Use scripts/hb.sh restart, or the restart button in the Homebridge UI.
-normal@@CommandInvalidInState@@Home sent Resume while the vacuum recharges mid-clean (FullCleanCharging).@@Nothing: it carries on by itself. To start over, choose Return to Dock first.
-action@@Stuck \(65\)|cannot recover from a drop@@A wheel went over an edge, such as a step or rug.@@Put it back on flat floor or the dock and clear the error.
-normal@@Keepalive timeout@@A short drop in the link to Dyson'"'"'s cloud.@@Nothing, if "Device is responding again" follows within seconds.
-normal@@map .*is out of date@@The vacuum has not downloaded an edit you made in MyDyson.@@Nothing: it syncs by itself. Home already shows the new names.
-normal@@mDNS.*utun|utun.*cannot be sent@@Matter can'"'"'t announce over a VPN tunnel.@@Nothing: your home network is unaffected.
-tip@@bridge\.bind is not set@@A tip to save CPU, not an error.@@Optional: set bridge.bind in the Homebridge settings.'
+# Levels: error (needs action), action (a step for you), normal (expected,
+# nothing to do), note (worth knowing).
+KNOWN_MESSAGES='action@@MyDyson account requires authorisation@@The plugin hasn'"'"'t signed in to MyDyson yet.@@In the plugin config, enter your MyDyson email and password and click START AUTH (docs/setup-guide.md, Step 4).
+action@@containing an OTP code@@Dyson emailed you a sign-in code.@@Enter the code in the plugin config and click SUBMIT CODE, then CONFIRM.
+action@@MyDyson account access authorised; Restart Matterbridge@@Sign-in worked.@@Restart Matterbridge (scripts/mb.sh restart), then run scripts/mb.sh protect.
+error@@MyDyson account token expired@@The saved MyDyson sign-in no longer works.@@Sign in again in the plugin config: START AUTH, then the emailed code.
+normal@@Too many requests@@Dyson'"'"'s servers are limiting sign-in attempts.@@Wait a few minutes before you try again.
+error@@is not in MyDyson account@@A device in the plugin config isn'"'"'t in your MyDyson account.@@Add the robot in the MyDyson app, or remove the device from the plugin config.
+error@@\(unsupported\)@@A device in your account isn'"'"'t supported by the plugin.@@Check the model in the device list above it. Update the plugin: scripts/setup.sh --upgrade
+note@@Spot\+Scrub Ai \(RB05\) is incomplete@@The plugin'"'"'s Spot+Scrub Ai support is experimental, built from another owner'"'"'s logs.@@Expected. Some warnings are normal. Report problems to matterbridge-dyson-robot with a redacted log.
+note@@unrecognised by this plugin|Received unknown .*fault|Unexpected @@The robot sent something the plugin doesn'"'"'t recognize yet.@@Usually harmless with a Spot+Scrub. If something breaks, report it upstream with a redacted log.
+action@@active fault@@The robot reported a fault, such as being stuck.@@Check the robot and the MyDyson app, fix the cause, and clear the error.
+normal@@RVC map .* is out of date@@The robot hasn'"'"'t downloaded an edit you made in MyDyson.@@Nothing: it syncs by itself.
+normal@@MQTT client reconnecting@@A short drop in the link to Dyson'"'"'s cloud.@@Nothing, if it doesn'"'"'t repeat for minutes on end.
+error@@Port [0-9]+ is already in use|EADDRINUSE@@Another program is using a port Matterbridge needs.@@Quit the other program (an old Homebridge, or a second Matterbridge), then run scripts/mb.sh restart.
+error@@Commissioning failed@@Pairing with a Matter controller failed.@@Remove the robot from Home, restart Matterbridge, and add it again with scripts/mb.sh codes.'
 
 found_error=0
-printf '%sKnown messages in %s%s\n' "$C_BOLD" "$LOG_FILE" "$C_RESET"
+printf '%sKnown messages%s\n' "$C_BOLD" "$C_RESET"
 matches=0
 while IFS= read -r entry; do
   [ -n "$entry" ] || continue
@@ -69,39 +82,42 @@ while IFS= read -r entry; do
   case "$level" in
     error)  label="${C_RED}ERROR ${C_RESET}"; found_error=1 ;;
     action) label="${C_YELLOW}ACTION${C_RESET}" ;;
-    tip)    label="${C_DIM}TIP   ${C_RESET}" ;;
+    note)   label="${C_DIM}NOTE  ${C_RESET}" ;;
     *)      label="${C_GREEN}NORMAL${C_RESET}" ;;
   esac
-  last="$(grep -E "$pattern" "$TMP" | tail -n 1 | redact | cut -c1-160)"
   times="times"; [ "$count" -eq 1 ] && times="time"
+  last="$(grep -E "$pattern" "$TMP" | tail -n 1 | redact | cut -c1-160)"
   printf '\n  %s  %s (seen %s %s)\n' "$label" "$meaning" "$count" "$times"
   printf '          Last: %s\n' "$last"
   printf '          Do:   %s\n' "$action"
-  # A keepalive timeout without recovery is worth a closer look.
-  if [ "$pattern" = "Keepalive timeout" ] && ! grep -q "Device is responding again" "$TMP"; then
-    printf '          %sNo "Device is responding again" after it. Check the Mac'"'"'s network and the vacuum'"'"'s Wi-Fi.%s\n' "$C_YELLOW" "$C_RESET"
-  fi
 done <<EOF
 $KNOWN_MESSAGES
 EOF
-[ "$matches" -gt 0 ] || printf '  None of the known problem messages.\n'
+[ "$matches" -gt 0 ] || printf '  None of the known messages.\n'
 
 printf '\n%sProgress%s\n' "$C_BOLD" "$C_RESET"
-check_marker() {
-  local pattern="$1" good="$2" missing="$3"
-  if grep -Eq "$pattern" "$TMP"; then ok "$good"; else warn "$missing"; fi
-}
-check_marker "Loaded plugin:? ${PLUGIN_NAME}" \
-  "Homebridge loaded $PLUGIN_NAME." \
-  "No \"Loaded plugin: $PLUGIN_NAME\". Install it (scripts/setup.sh) and restart Homebridge."
-check_marker "standalone Matter robot vacuum" \
-  "The vacuum was published as a standalone Matter robot vacuum." \
-  "The vacuum hasn't been published to Matter yet. Sign in to MyDyson and enable Matter on the plugin's child bridge (docs/setup-guide.md, Step 4)."
-areas="$(grep -E 'Service Area:' "$TMP" | tail -n 1 | sed -E 's/.*Service Area:[[:space:]]*//' || true)"
-if [ -n "$areas" ]; then
-  ok "Rooms sent to Home: $areas"
+if grep -q "Matterbridge started at" "$TMP"; then
+  ok "Matterbridge started."
 else
-  info "No \"Service Area\" line yet. It appears once the plugin reads your maps and rooms."
+  warn "No \"Matterbridge started\" line. Check scripts/mb.sh status."
 fi
+selected="$(grep -E 'devices? in (MyDyson )?account, [0-9]+ devices? selected' "$TMP" | tail -n 1 | sed -E 's/.*[^0-9]([0-9]+ devices? in (MyDyson )?account)/\1/; s/:$//' || true)"
+if [ -n "$selected" ]; then
+  ok "MyDyson: $selected"
+else
+  warn "The plugin hasn't listed your MyDyson devices yet. Sign in to MyDyson (docs/setup-guide.md, Step 4)."
+fi
+robot="$(grep -E 'Server node for .* is (not|already) commissioned' "$TMP" \
+  | grep -Ev "Server node for (Matterbridge|$PLUGIN_NAME) is" | tail -n 1 || true)"
+case "$robot" in *"already commissioned"*) robot_paired=1 ;; *) robot_paired=0 ;; esac
+if [ "$robot_paired" = "1" ]; then
+  ok "The robot is paired with Home: $(printf '%s' "$robot" | sed -E 's/.*Server node for (.*) is already.*/\1/')"
+elif [ -n "$robot" ]; then
+  ok "The robot is ready to pair: $(printf '%s' "$robot" | sed -E 's/.*Server node for (.*) is not.*/\1/'). Run scripts/mb.sh codes"
+else
+  info "No robot node yet. It appears once the plugin finds the robot in your MyDyson account."
+fi
+rooms="$(grep -E 'Service Area' "$TMP" | tail -n 1 | sed -E 's/.*(Service Area)/\1/' || true)"
+[ -z "$rooms" ] || info "Last room command: $rooms"
 
 exit "$found_error"

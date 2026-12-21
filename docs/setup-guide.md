@@ -1,32 +1,28 @@
-# Dyson 360 Vis Nav in Apple Home with Homebridge: Mac setup guide
+# Dyson Spot+Scrub Ai in Apple Home with Matterbridge: Mac setup guide
 
-Your Dyson 360 Vis Nav shows up in the Apple Home app as a real robot vacuum, not a switch. Homebridge runs on a Mac at home and passes it to Home over Matter, using the free [homebridge-dyson-vis-nav](https://www.npmjs.com/package/homebridge-dyson-vis-nav) plugin.
+Your Dyson Spot+Scrub Ai shows up in the Apple Home app as a real robot vacuum, not a switch. Matterbridge runs on a Mac at home and passes it to Home over Matter, using the free [matterbridge-dyson-robot](https://github.com/thoukydides/matterbridge-dyson-robot) plugin. The same steps work for a Dyson 360 Vis Nav.
 
-- Start, pause, and send it back to the dock from Home or Control Center.
-- Clean single rooms, using the rooms you set up in the MyDyson app.
-- Pick a cleaning mode: Auto, Quick, Quiet, or Max.
-- See battery level, charging state, and errors such as "stuck."
+- Start a clean, pause it, and send the robot back to its dock from Home or Control Center.
+- Clean single rooms, using the zones you set up in the MyDyson app.
+- Choose what it does: Vacuum, Mop, or Vacuum and Mop.
+- Choose the suction power: Auto, Quick, Quiet, or Max.
+- See battery level, charging, docked, emptying the bin, cleaning the mop, filling the water tank, and faults.
 - Use Siri: "Hey Siri, start the vacuum" or "Hey Siri, send the vacuum to its dock."
 
-This guide also lists the problems that came up in a real install and how each was fixed, which the plugin's own README doesn't cover. Steps 1 to 3 are automated by `scripts/setup.sh`. Steps 4 to 6 happen in the Homebridge UI and the Home app.
+> **Spot+Scrub Ai support is experimental.** The plugin's author added it from MQTT logs another owner shared, without testing it on the robot. The plugin warns at every start that some warnings, errors, or missing features are likely. Vacuum and wash repetitions and hydration level aren't available in Home; set those in the MyDyson app. If something doesn't work, see [Report a problem](#report-a-problem).
+
+Steps 1 to 3 are automated by `scripts/setup.sh`. Steps 4 to 6 happen in the Matterbridge web UI and the Home app.
 
 ## Before you start
 
 | You need | Why |
 |---|---|
-| A Mac that stays on at home | Homebridge has to be running for Home to reach the vacuum. |
-| Node.js 22, 24, or 26 | The versions the plugin supports. This guide uses Node 24. |
-| Homebridge 2.4.0 or later | Earlier versions have no Matter robot vacuums. |
-| iOS, iPadOS, or tvOS 18.4 or later | On every device that should control it, including your home hub. |
-| The vacuum added to your MyDyson account | The plugin signs in to the same account. |
-| An admin password for the Mac | Two steps use `sudo`. |
-| [nvm](https://github.com/nvm-sh/nvm#installing-and-updating) | Installs and switches Node.js versions. |
-
-Keep the Mac from sleeping while it's plugged in, or the vacuum drops out of Home. `setup.sh` does this for you:
-
-```bash
-sudo pmset -c sleep 0
-```
+| A Mac that stays on at home | Matterbridge has to be running for Home to reach the robot. |
+| [nvm](https://github.com/nvm-sh/nvm#installing-and-updating) | Installs Node.js. `setup.sh` uses it. |
+| Node.js 24.21.0 or later (or 22.23.2 or 26.10.0 or later) | The versions the plugin accepts. `setup.sh` installs Node 24 for you. |
+| iOS, iPadOS, or tvOS 18.4 or later | On every device that should control the robot, including your home hub. |
+| The robot added to your MyDyson account | The plugin signs in to the same account. |
+| An admin password for the Mac | A few steps use `sudo`. |
 
 ## Steps 1 to 3: Run the setup script
 
@@ -36,158 +32,179 @@ From this repository's folder:
 scripts/setup.sh
 ```
 
-It's safe to run again. It skips anything already done, asks for your password when it needs `sudo`, and prints each command before it runs it. To see the commands without running them, add `--dry-run`.
+It's safe to run again: it skips anything already done. It asks for your password when it needs `sudo` and prints each command before it runs it. To see the commands without running them, add `--dry-run`.
 
 | Option | What it does |
 |---|---|
 | `--node 22` or `--node 26` | Uses another supported Node.js version instead of 24. |
-| `--upgrade` | Reinstalls Homebridge, the UI, and the plugin at their latest versions. |
+| `--upgrade` | Reinstalls Matterbridge and the plugin at their latest versions. |
 | `--fix-nvm-dir` | Repairs a stale `NVM_DIR` line in `~/.zshrc`, keeping a backup. |
 | `--skip-sleep` | Leaves the Mac's sleep setting alone. |
-| `--skip-permissions` | Leaves `config.json` readable by other accounts. |
+| `--skip-permissions` | Leaves Matterbridge's data readable by other accounts on the Mac. |
 
-The rest of this section explains what the script does, so you can do it by hand or fix it if something goes wrong.
+The rest of this section explains what the script does, so you can follow along or fix things by hand.
 
-### Step 1: Install Node.js 24
+### Step 1: Node.js
 
-Install Node 24 with nvm and make it the default. Check first:
+The script installs Node 24 with nvm if you don't have Node 24.21.0 or later, and makes it nvm's default. If nvm fails with "Permission denied" on a folder that doesn't exist, your `~/.zshrc` points nvm at the wrong place, often left over from an old Mac. `setup.sh` warns about it, and `setup.sh --fix-nvm-dir` sets it back to `export NVM_DIR="$HOME/.nvm"`.
 
-```bash
-node -v
-```
+If you also have Node from Homebrew, that's fine. Every command in this kit, and the service itself, names nvm's Node by its full path, so `sudo` can't pick up a different one.
 
-If it doesn't print v22, v24, or v26:
+### Step 2: Matterbridge and the plugin
 
-```bash
-nvm install 24 && nvm alias default 24
-```
-
-If nvm fails with "Permission denied" on a folder that doesn't exist, your shell profile points nvm at the wrong place, often left over from an old Mac. Check the `NVM_DIR` line in `~/.zshrc` and set it to `export NVM_DIR="$HOME/.nvm"`, then open a new terminal. `setup.sh` warns about this, and `setup.sh --fix-nvm-dir` fixes it.
-
-If you also have Node from Homebrew (`which -a node` lists `/opt/homebrew/bin/node`), keep that in mind for Step 2. Commands run with `sudo` can pick up Homebrew's older Node instead of nvm's, and the Homebridge UI then crashes on start. You don't have to uninstall it: Step 2 shows how to name the right Node.
-
-### Step 2: Install Homebridge as a service
-
-Install Homebridge and its web UI:
+The script installs both with npm, into nvm's Node 24:
 
 ```bash
-npm install -g --unsafe-perm homebridge@latest homebridge-config-ui-x@latest
+npm install -g --omit=dev matterbridge@latest matterbridge-dyson-robot@latest
 ```
 
-Then install the background service. Name nvm's Node 24 explicitly. A plain `sudo hb-service install` can register the service with Homebrew's Node instead, even if `node -v` shows 24 in your terminal.
+Then it registers the plugin with Matterbridge (`matterbridge --add matterbridge-dyson-robot`).
+
+### Step 3: Matterbridge as a service
+
+The script writes a launchd job at `/Library/LaunchDaemons/matterbridge.plist`. It:
+
+- Starts Matterbridge when the Mac starts, without anyone logging in
+- Runs it as your user, not root, so its data stays in your home folder and the web UI can install plugin updates without `sudo`
+- Names nvm's Node directly
+- Restarts Matterbridge if it stops
+- Writes the log to `~/Library/Logs/Matterbridge/matterbridge.log` and `.err`
+
+It also sets the Mac not to sleep while it's plugged in (`sudo pmset -c sleep 0`). Otherwise the robot drops out of Home.
+
+The job's label is `matterbridge`, the same as in Matterbridge's own macOS docs. If you set Matterbridge up from those docs before, `setup.sh` replaces that root-run job with one that runs as you. The old settings stay in `/usr/local/etc/matterbridge` and aren't moved.
+
+After you upgrade Node.js, run `scripts/mb.sh reinstall` so the service uses the new version. `setup.sh` does this for you when it installs the upgrade.
+
+## Step 4: Sign in to MyDyson
+
+1. Open the Matterbridge UI at <http://localhost:8283>, or run `scripts/mb.sh ui`.
+2. Open the **matterbridge-dyson-robot** plugin config.
+3. Check that **provisioningMethod** is set to "Connect via AWS IoT gateway / Configure using MyDyson account." The Spot+Scrub only works this way.
+4. Under **MyDyson Account Configuration**, enter the email and password you use in the MyDyson app. If your account is registered in China, choose the `china` option.
+5. Click **START AUTH**. Dyson emails you a code (check your spam folder).
+6. Enter the code, then click **SUBMIT CODE**.
+7. When the messages say the account is authorized, click **CONFIRM** to save.
+8. Restart Matterbridge from the UI, or run `scripts/mb.sh restart`.
+9. Run `scripts/mb.sh protect`. Your MyDyson password is now saved in plain text in `~/.matterbridge/matterbridge-dyson-robot.config.json`, and this makes Matterbridge's data readable by your account only.
+
+Leave **enableServerRvc** on (the default). It publishes the robot as its own Matter device, which is the only way Apple Home accepts a robot vacuum.
+
+The log then lists the devices in your account, with "Supported" next to the robot. Run `scripts/check-log.sh` to confirm each step.
+
+## Step 5: Add the robot to the Home app
+
+Add the robot itself, using its own pairing code. Apple doesn't accept robot vacuums through a bridge, so Matterbridge publishes the robot as a separate Matter device, with its own code.
+
+To print the robot's code, run:
 
 ```bash
-NODE="$(nvm which 24)"; HB="$(dirname "$NODE")/hb-service"
+scripts/mb.sh codes
 ```
 
-```bash
-sudo "$NODE" "$HB" install
-```
+It shows the robot's 11-digit manual code and a link that displays its QR code. It skips the code for the main **Matterbridge** bridge, which appears first in the log.
 
-Check that it's running: open <http://localhost:8581>, or run `scripts/hb.sh status`. The first time you open the UI, it asks you to create an admin login.
+In Home, tap Add (+), then Add Accessory, then More options. Choose the robot (named after the robot in MyDyson), or tap "My Accessory Isn't Shown Here" and enter the manual code. Choose a room and a name, and the robot appears as a robot vacuum tile.
 
-If the UI never comes up and `~/.homebridge/homebridge.log` shows `ERR_REQUIRE_ESM` with Node.js v21 (or any version earlier than 22), the service is on the wrong Node. Remove it and install it again, which `scripts/hb.sh reinstall` does for you. Your settings in `~/.homebridge` are kept.
-
-On macOS, restarting the service also needs `sudo`, with Node named the same way. Use `scripts/hb.sh restart`, or the restart button in the UI.
-
-### Step 3: Install the plugin
-
-Install it with npm, into the same Node 24 as Homebridge. On macOS, `hb-service add` answers "Plugin management is not supported on your platform," so you can't use it here.
-
-```bash
-npm install -g homebridge-dyson-vis-nav
-```
-
-You can also install it from the Homebridge UI: choose Plugins, search for homebridge-dyson-vis-nav, and choose Install. Then restart Homebridge. The log should show `Loaded plugin: homebridge-dyson-vis-nav`.
-
-## Step 4: Sign in to MyDyson and turn on Matter for the plugin
-
-Turn on Matter for the plugin's own child bridge only. The main Homebridge bridge doesn't need it: it has no robot vacuum on it, so pairing it adds an empty bridge to Home that's easy to add by mistake.
-
-1. Open <http://localhost:8581> (or run `scripts/hb.sh ui`) and go to Plugins, then the plugin's Settings.
-2. In the MyDyson Account box, enter the email and password you use in the MyDyson app, then click Request code.
-3. Enter the code Dyson emails you, then save.
-4. Open the ⋮ menu next to the plugin, choose Bridge Settings, turn on the child bridge, and enable Matter for it. Save.
-5. Restart Homebridge.
-6. Run `scripts/hb.sh protect`. Your MyDyson password is now in `config.json` in plain text, and this makes the file readable by your account only.
-
-The log should then show the robot, its battery, and its rooms, ending with `Submitted <your robot's name> to Homebridge as a standalone Matter robot vacuum cleaner`. Under it is a block called "Commissioning codes" with the vacuum's own pairing code. `scripts/check-log.sh` confirms each of these.
-
-## Step 5: Add the vacuum to the Home app
-
-Add the vacuum itself, using its own pairing code. Apple doesn't accept robot vacuums through a bridge, so Homebridge publishes the vacuum as a separate Matter device.
-
-To print the vacuum's code from the log (and not the main bridge's code from the top of the log):
-
-```bash
-scripts/hb.sh codes
-```
-
-In Home, tap Add (+), then Add Accessory, then More options. Several tiles with similar names appear. With the default names, they are:
-
-| Tile | What it is | Add it? |
-|---|---|---|
-| Dyson 360 Vis Nav™ (with ™) | The vacuum, as a Matter robot vacuum | Yes |
-| Dyson 360 Vis Nav (no ™) | The child bridge's Matter side. It has nothing on it. | No |
-| Dyson 360 Vis Nav plus 4 characters | The child bridge's HomeKit side | No |
-| Homebridge plus 4 characters | Your main Homebridge bridge | Only for other Homebridge devices |
-
-Tap the tile with ™, or enter the vacuum's Manual Code from `scripts/hb.sh codes`. Choose a room and a name, and the vacuum appears as a robot vacuum tile.
-
-If you paired a bridge and can't find the vacuum, you added a bridge with no vacuum on it. Remove it in Home Settings, then Hubs & Bridges, and add the ™ tile instead.
+Don't add the **Matterbridge** bridge unless you use Matterbridge for other devices. With only the robot, the bridge is empty. If you added it by mistake, remove it in Home Settings, then Hubs & Bridges.
 
 ## Step 6: Match room names between MyDyson and Home
 
-Give each room the same name in the MyDyson app and in Home. The Home app has no setting to link the vacuum's rooms to Home rooms. It lists the rooms by the names the vacuum gives them, so matching names keep the two lined up.
+Give each room the same name in the MyDyson app and in Home. Home has no setting to link the robot's rooms to Home rooms. It lists them by the names the robot reports, so matching names keep the two lined up.
 
-1. In Home, look at your room list. Note any room the vacuum cleans that isn't there, and any two rooms with the same name.
-2. Rename rooms in MyDyson or in Home so each room the vacuum cleans has one exact match. Add a room in Home for any that's missing, such as a bathroom.
-3. After renaming a room in MyDyson, restart the plugin's child bridge (Plugins, ⋮, Restart). The plugin reads room names when it starts, not live.
-4. Check the log, or run `scripts/check-log.sh`. It lists the maps and rooms it sends to Home, for example `Service Area: 1 map, 4 areas`.
+1. In Home, look at your room list. Note any room the robot cleans that isn't there, and any two rooms with the same name.
+2. Rename rooms in MyDyson or in Home so each room the robot cleans has one exact match. Add a room in Home for any that's missing.
+3. If Home still shows old names after you rename a zone in MyDyson, restart Matterbridge and reopen Home.
 
-Renaming a room keeps the vacuum paired, and keeps each room in its place in Home. If the vacuum has two maps with the same rooms, Home shows both sets. Delete or merge the extra map in MyDyson to tidy that up.
+Room cleans use each zone's own settings from the MyDyson app, such as vacuum only or vacuum and mop. The mode you choose in Home applies to whole-home cleans.
 
-Renaming a Home room also changes Siri commands for its devices ("turn off the bedroom lights"). Devices whose names start with the old room name show their full names afterward.
+Renaming a Home room also changes Siri commands for its devices ("turn off the bedroom lights").
 
 ## Troubleshooting
 
-Run `scripts/doctor.sh` first. It checks the Mac, Node.js, Homebridge, the service, and file permissions, then reads the log and explains any of the messages below. To check only the log, run `scripts/check-log.sh`.
+Run `scripts/doctor.sh` first. It checks the Mac, Node.js, Matterbridge, the service, and file permissions, then reads the log and explains the messages below. To check only the log, run `scripts/check-log.sh`.
 
-The log is at `~/.homebridge/homebridge.log`, and the UI's Logs page shows it too. Most of these messages are normal.
-
-| What you see | What it means | What to do |
+| What you see in the log | What it means | What to do |
 |---|---|---|
-| `ERR_REQUIRE_ESM`, UI not running | The service runs on a Node earlier than 22. | Run `scripts/hb.sh reinstall` (Step 2). |
-| Plugin management is not supported on your platform | `hb-service add` doesn't work on macOS. | Install with npm (Step 3). |
-| This command must be executed using sudo on macOS | Restarting the service needs admin rights. | Run `scripts/hb.sh restart`, or use the UI's restart button. |
-| Home sends Resume and the log says `CommandInvalidInState` | The vacuum is recharging in the middle of a clean (Dyson's FullCleanCharging). | Nothing: it carries on by itself. To start over, choose Return to Dock first. |
-| Stuck (65): Robot cannot recover from a drop | A wheel went over an edge, such as a step or rug. | Put it back on flat floor or the dock and clear the error. |
-| Keepalive timeout, then Device is responding again | A short drop in the link to Dyson's cloud. | Nothing, if it reconnects within seconds. |
-| RVC map … is out of date | The vacuum hasn't downloaded an edit you made in MyDyson. | Nothing: it syncs by itself. Home already shows the new names. |
-| mDNS messages on interface utun… cannot be sent | Matter can't announce over a VPN tunnel. | Nothing: your home network is unaffected. |
-| bridge.bind is not set | A tip to save CPU, not an error. | Optional. |
-| Old room names still in Home | The plugin reads names only at start. | Restart the child bridge, then reopen Home. |
+| MyDyson account requires authorisation | The plugin hasn't signed in yet. | Sign in (Step 4). |
+| Check your email … containing an OTP code | Dyson emailed you a code. | Enter it, click SUBMIT CODE, then CONFIRM. |
+| MyDyson account access authorised; Restart Matterbridge | Sign-in worked. | Run `scripts/mb.sh restart`, then `scripts/mb.sh protect`. |
+| MyDyson account token expired | The saved sign-in stopped working. | Sign in again (Step 4). |
+| Too many requests | Dyson is limiting sign-in attempts. | Wait a few minutes. |
+| (unsupported) next to a device | The plugin doesn't support that model. | Run `scripts/setup.sh --upgrade`. If it's still unsupported, report it. |
+| Support for Dyson Spot+Scrub Ai (RB05) is incomplete | The experimental-support notice. | Nothing: it appears at every start. |
+| … unrecognised by this plugin, or Received unknown … fault | The robot sent something the plugin doesn't know yet. | Usually harmless. Report it if something breaks. |
+| active fault | The robot has a fault, such as being stuck. | Check the robot and the MyDyson app, then clear the error. |
+| RVC map … is out of date | The robot hasn't downloaded an edit you made in MyDyson. | Nothing: it syncs by itself. |
+| MQTT client reconnecting | A short drop in the link to Dyson's cloud. | Nothing, unless it repeats for minutes. |
+| Port … is already in use | Another program is using a Matterbridge port. | Quit it (an old Homebridge, or a second Matterbridge), then restart. |
+| Commissioning failed | Pairing with Home failed. | Remove the robot from Home, restart Matterbridge, and add it again. |
+
+Everyday commands:
+
+| Command | What it does |
+|---|---|
+| `scripts/mb.sh status` | Shows whether Matterbridge is running. |
+| `scripts/mb.sh restart` | Restarts it. |
+| `scripts/mb.sh logs` | Follows the log. |
+| `scripts/mb.sh reinstall` | Rewrites the service for nvm's current Node 24. |
+
+## Remove Homebridge
+
+If you followed the earlier Homebridge version of this kit, its homebridge-dyson-vis-nav plugin can't control a Spot+Scrub. If you only used Homebridge for the robot, remove it so it can't compete with Matterbridge.
+
+1. In Home Settings, then Hubs & Bridges, remove the Homebridge bridges and any Dyson 360 Vis Nav tiles it added.
+2. Remove the Homebridge service:
+
+   ```bash
+   NODE="$(nvm which 24)"; HB="$(dirname "$NODE")/hb-service"
+   ```
+
+   ```bash
+   sudo "$NODE" "$HB" uninstall
+   ```
+
+3. Remove the packages:
+
+   ```bash
+   npm uninstall -g homebridge homebridge-config-ui-x homebridge-dyson-vis-nav
+   ```
+
+4. `~/.homebridge` still holds your MyDyson password in plain text. If you don't need its settings, delete that folder.
+
+If you use Homebridge for other accessories, keep it, and remove only the plugin.
 
 ## Keep your details private
 
-Don't share, sync, or upload your `~/.homebridge` folder, and never commit it to this repository. Share this guide or the plugin's link instead. The folder is specific to your home and holds:
+Don't share, sync, or upload these folders, and never commit them to this repository. They're specific to your home:
 
-- Your MyDyson email and password, in plain text, in `config.json` and in each backup of it under `backups/`
-- A Dyson session token, in the plugin's `persist` folder
-- Your Homebridge UI login and its signing key (`auth.json`, `.uix-secrets`)
-- HomeKit PINs and Matter pairing codes, which let anyone on your network add your devices
-- Your vacuum's serial number and the maps of your home, in the plugin's `cleans` folder
+| Folder | What it holds |
+|---|---|
+| `~/.matterbridge` | Your MyDyson email and password in plain text (in `matterbridge-dyson-robot.config.json`), your Dyson session token, and the keys of your Matter pairings |
+| `~/.mattercert` | Matter certificates |
+| `~/Matterbridge` | Plugin data, including maps of your home |
 
-The log has no passwords or tokens, but it does print pairing codes and the serial number. Before you paste it anywhere, such as a bug report, run it through the redaction script and read the result:
+`setup.sh` and `scripts/mb.sh protect` make `~/.matterbridge` and `~/.mattercert` readable by your account only.
+
+The log isn't safe to share as is. The plugin logs your MyDyson token when you sign in, and Matterbridge prints Matter pairing codes, which let anyone on your network add your devices. Before you paste the log anywhere, run it through the redaction script and read the result:
 
 ```bash
-scripts/redact-log.sh ~/.homebridge/homebridge.log > ~/Desktop/homebridge-redacted.log
+scripts/redact-log.sh ~/Library/Logs/Matterbridge/matterbridge.log > ~/Desktop/matterbridge-redacted.log
 ```
 
-These files are readable by every user account on the Mac. `setup.sh` and `scripts/hb.sh protect` limit `config.json` to your own account with `chmod 600 ~/.homebridge/config.json`.
+## Report a problem
+
+Spot+Scrub Ai support improves when owners share what their robot sends. To report a problem:
+
+1. Run `scripts/doctor.sh` and note any FAIL or ERROR lines.
+2. Make a redacted copy of the log (see above) and read it through.
+3. Open an issue on [matterbridge-dyson-robot](https://github.com/thoukydides/matterbridge-dyson-robot/issues), and follow the plugin README's "Reporting Issues with Robot Vacuums" section.
 
 ## Credits and links
 
-- [homebridge-dyson-vis-nav](https://www.npmjs.com/package/homebridge-dyson-vis-nav) by Oliver Rummeyer, ISC license. Its README covers settings, clean maps, and everyday use. Report plugin bugs on its issues page.
-- [Homebridge](https://homebridge.io) and [nvm](https://github.com/nvm-sh/nvm).
-- Adapted from a Mac setup guide by @Pong (December 20, 2026), written from a real install with Homebridge 2.6.0, plugin 1.5.0, and Node 24. Commands and messages may change in later versions.
+- [matterbridge-dyson-robot](https://github.com/thoukydides/matterbridge-dyson-robot) by Alexander Thoukydides, ISC license. Its README covers every setting and the Apple Home limitations.
+- [Matterbridge](https://matterbridge.io) by Luligu, Apache 2.0 license.
+- [nvm](https://github.com/nvm-sh/nvm).
+- The structure of this guide is adapted from a Homebridge setup guide for the Dyson 360 Vis Nav by @Pong.
+
+Written against Matterbridge 3.11.8, matterbridge-dyson-robot 1.14.6, and Node 24. It hasn't been tested on a Spot+Scrub Ai yet. Commands and messages may change in later versions.
