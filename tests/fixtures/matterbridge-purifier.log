@@ -4,7 +4,10 @@
 [11:00:01.101] [Matterbridge] QR Code URL: https://project-chip.github.io/connectedhomeip/qrcode.html?data=MT:-24J0AFN00KA0648G00
 [11:00:01.102] [Matterbridge] Manual pairing code [36m11112223333[0m discriminator [36m3850[0m short discriminator [36m15[0m passcode [36m20242025[0m
 [11:00:03.000] [Dyson Robot] 3 devices in MyDyson account, 2 devices selected:
-[11:00:03.001] [Dyson Robot]     NK6-EU-MAA0717A  "Upstairs"  RB05  RB05  Dyson Spot+Scrub Ai               RB05PR.01.109.6314     Supported
-[11:00:03.002] [Dyson Robot]     P9X-US-RHA1234A  "Bedroom"   438E  TP09  Dyson Purifier Cool Formaldehyde  ECG2PF.30.00.001.0001  Supported
-[11:00:03.003] [Dyson Robot]     H8Z-US-JKA5678B  "Office"    897   HJ10  Dyson HushJet Compact             ?                      (unsupported)
+[37m[11:00:03.001] [Dyson Robot][0m     Serial Number    Name                                            MQTT  Model  Product Name                                  Firmware               Status
+[37m[11:00:03.002] [Dyson Robot][0m     NK6-EU-MAA0717A  "Upstairs"                                      RB05  RB05   Dyson Spot+Scrub Ai                           RB05PR.01.109.6314     Supported
+[37m[11:00:03.003] [Dyson Robot][0m     P9X-US-RHA1234A  "Dyson Purifier Humidify + Cool™ Formaldehyde"  358K  PH04   Dyson Purifier Humidify + Cool™ Formaldehyde  ECG2PF.49.03.000.0020  Supported
+[37m[11:00:03.004] [Dyson Robot][0m     H8Z-US-JKA5678B  "Office"                                        897   HJ10   Dyson HushJet Compact                         ?                      (unsupported)
+[11:00:04.000] [Dyson Purifier Humidify + Cool™ Formaldehyde] Support for Dyson Purifier Humidify + Cool™ Formaldehyde (PH04) has only been validated against third-party MQTT message logs.
+[11:00:04.001] [Dyson Purifier Humidify + Cool™ Formaldehyde]     https://github.com/thoukydides/matterbridge-dyson-robot/issues/new?template=compatible-device.yml&labels=compatible+device&version=1.14.6&appliance=Dyson+Purifier+Humidify+%2B+Cool%E2%84%A2+Formaldehyde+%28PH04%29&topic=358K
 [11:00:05.100] [Matterbridge] Server node for DysonSpot+ScrubAi is already commissioned.
