@@ -1,0 +1,187 @@
+#!/usr/bin/env bash
+# Runs the script tests. Works on macOS (bash 3.2) and Linux.
+# Usage: tests/run.sh   (or: /bin/bash tests/run.sh to test with macOS bash)
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+FIX="$ROOT/tests/fixtures"
+export NO_COLOR=1
+
+pass=0; failed=0
+check() {
+  local name="$1"; shift
+  if "$@"; then pass=$((pass + 1)); printf 'ok    %s\n' "$name"
+  else failed=$((failed + 1)); printf 'FAIL  %s\n' "$name"; fi
+}
+contains()     { case "$1" in *"$2"*) return 0 ;; esac; return 1; }
+not_contains() { ! contains "$1" "$2"; }
+
+TMPHOME="$(mktemp -d)"
+trap 'rm -rf "$TMPHOME"' EXIT
+
+# --- lib/common.sh -----------------------------------------------------------
+# shellcheck source=../scripts/lib/common.sh
+. "$ROOT/scripts/lib/common.sh"
+check "version_ge equal"           version_ge 3.11.2 3.11.2
+check "version_ge newer patch"     version_ge 3.11.8 3.11.2
+check "version_ge newer major"     version_ge 10.0.0 3.11.2
+check "version_ge older"           eval '! version_ge 3.10.9 3.11.2'
+check "version_ge v prefix"        version_ge v24.21.1 24.21.0
+check "version_ge pre-release"     version_ge 3.11.2-dev.1 3.11.2
+check "version_ge rejects junk"    eval '! version_ge N/A 22.0.0'
+check "node_major"                 test "$(node_major v24.21.0)" = 24
+check "node 24.21.0 ok"            node_version_ok v24.21.0
+check "node 24.22.1 ok"            node_version_ok v24.22.1
+check "node 24.11.0 too old"       eval '! node_version_ok v24.11.0'
+check "node 22.23.2 ok"            node_version_ok v22.23.2
+check "node 22.20.0 too old"       eval '! node_version_ok v22.20.0'
+check "node 26.10.0 ok"            node_version_ok v26.10.0
+check "node 23 unsupported"        eval '! node_version_ok v23.11.0'
+check "node N/A unsupported"       eval '! node_version_ok N/A'
+check "plist_value reads root plist" \
+  test "$(plist_value ProgramArguments "$FIX/matterbridge-root.plist")" = "/usr/local/etc/matterbridge/.npm-global/bin/matterbridge"
+check "plist_value empty UserName" test -z "$(plist_value UserName "$FIX/matterbridge-root.plist")"
+check "plist_value missing file"   test -z "$(plist_value Label "$FIX/missing.plist")"
+
+# render_plist: valid XML plist that runs nvm's node as the user.
+MB_LOG="/Users/a&b/Library/Logs/Matterbridge/matterbridge.log"
+rendered="$(render_plist "/Users/a&b/.nvm/versions/node/v24.21.0/bin/node" \
+  "/Users/a&b/.nvm/versions/node/v24.21.0/bin/matterbridge" "alex" "/Users/a&b")"
+MB_LOG="$TMPHOME/Library/Logs/Matterbridge/matterbridge.log"
+printf '%s\n' "$rendered" > "$TMPHOME/rendered.plist"
+check "plist escapes &"            contains "$rendered" "/Users/a&amp;b/.nvm"
+check "plist runs as the user"     test "$(plist_value UserName "$TMPHOME/rendered.plist")" = "alex"
+check "plist names nvm node first" test "$(plist_value ProgramArguments "$TMPHOME/rendered.plist")" = "/Users/a&amp;b/.nvm/versions/node/v24.21.0/bin/node"
+check "plist uses --service"       contains "$rendered" "<string>--service</string>"
+check "plist puts nvm on PATH"     contains "$rendered" "<string>/Users/a&amp;b/.nvm/versions/node/v24.21.0/bin:/usr/bin"
+if command -v plutil >/dev/null 2>&1 && is_macos; then
+  check "plist passes plutil -lint" plutil -lint -s "$TMPHOME/rendered.plist"
+elif command -v python3 >/dev/null 2>&1; then
+  check "plist parses as a plist" python3 -I -c 'import plistlib,sys; d=plistlib.load(open(sys.argv[1],"rb")); assert d["UserName"]=="alex" and d["ProgramArguments"][2]=="--homedir" and d["KeepAlive"] is True' "$TMPHOME/rendered.plist"
+fi
+
+# --- redact-log.sh -----------------------------------------------------------
+redacted="$("$BASH" "$ROOT/scripts/redact-log.sh" "$FIX/matterbridge.log")"
+for secret in AbCdEf123456SecretTokenValue 34970112332 11112223333 20202021 20242025 \
+              'MT:Y.K9042C00KA0648G00' 'MT:-24J0AFN00KA0648G00' NK6-EU-MAA0717A someone@example.com; do
+  check "redact hides $secret" not_contains "$redacted" "$secret"
+done
+check "redact keeps timestamps"   contains "$redacted" "[09:41:00.000]"
+check "redact keeps messages"     contains "$redacted" "Support for Dyson Spot+Scrub Ai (RB05) is incomplete."
+check "redact keeps node names"   contains "$redacted" "Server node for DysonSpot+ScrubAi is not commissioned"
+check "redact strips colors"      not_contains "$redacted" $'\033'
+auth_redacted="$("$BASH" "$ROOT/scripts/redact-log.sh" < "$FIX/matterbridge-auth.log")"
+check "redact hides challenge id" not_contains "$auth_redacted" "0f1e2d3c-4b5a"
+check "redact plain 11 digits"    test "$(echo 'code 34970112332 ok' | "$BASH" "$ROOT/scripts/redact-log.sh")" = "code <pairing-code> ok"
+check "redact 4-3-4 code"         test "$(echo 'use 3497-011-2332 now' | "$BASH" "$ROOT/scripts/redact-log.sh")" = "use <pairing-code> now"
+check "redact QR block art"       test "$(printf '\xe2\x96\x88\xe2\x96\x80\xe2\x96\x84 qr\n' | "$BASH" "$ROOT/scripts/redact-log.sh")" = "[QR code removed]"
+
+# --- check-log.sh ------------------------------------------------------------
+out="$("$BASH" "$ROOT/scripts/check-log.sh" "$FIX/matterbridge.log")"; rc=$?
+check "check-log healthy exit 0"        test "$rc" -eq 0
+check "check-log notes experimental"    contains "$out" "Spot+Scrub Ai support is experimental"
+check "check-log notes unrecognised"    contains "$out" "doesn't recognize yet"
+check "check-log finds fault"           contains "$out" "reported a fault"
+check "check-log finds map sync"        contains "$out" "hasn't downloaded an edit"
+check "check-log finds reconnect"       contains "$out" "short drop in the link"
+check "check-log started"               contains "$out" "Matterbridge started."
+check "check-log device count"          contains "$out" "MyDyson: 1 device in MyDyson account, 1 device selected"
+check "check-log robot ready"           contains "$out" "ready to pair: DysonSpot+ScrubAi"
+check "check-log skips main bridge"     not_contains "$out" "ready to pair: Matterbridge"
+check "check-log redacts excerpts"      not_contains "$out" "NK6-EU-MAA0717A"
+check "check-log singular"              contains "$out" "(seen 1 time)"
+
+out="$("$BASH" "$ROOT/scripts/check-log.sh" "$FIX/matterbridge-auth.log" 2>&1)"; rc=$?
+check "check-log auth exit 1 (port)"    test "$rc" -eq 1
+check "check-log asks to sign in"       contains "$out" "START AUTH"
+check "check-log asks for the code"     contains "$out" "SUBMIT CODE"
+check "check-log port in use"           contains "$out" "using a port Matterbridge needs"
+check "check-log no devices yet"        contains "$out" "hasn't listed your MyDyson devices"
+
+out="$("$BASH" "$ROOT/scripts/check-log.sh" "$FIX/matterbridge-paired.log")"
+check "check-log robot paired"          contains "$out" "paired with Home: DysonSpot+ScrubAi"
+out="$("$BASH" "$ROOT/scripts/check-log.sh" "$FIX/matterbridge.log" "$FIX/matterbridge-auth.log" 2>&1)"
+check "check-log reads several files"   contains "$out" "START AUTH"
+check "check-log missing file fails"    eval "! \"\$BASH\" \"$ROOT/scripts/check-log.sh\" \"$FIX/missing.log\" >/dev/null 2>&1"
+
+# --- mb.sh codes ---------------------------------------------------------------
+out="$("$BASH" "$ROOT/scripts/mb.sh" codes "$FIX/matterbridge.log")"
+check "codes shows the robot code"      contains "$out" "Manual code:  3497-011-2332"
+check "codes names the robot"           contains "$out" "Robot:        DysonSpot+ScrubAi"
+check "codes shows the QR link"         contains "$out" "data=MT:Y.K9042C00KA0648G00"
+check "codes skips the bridge code"     not_contains "$out" "1111"
+out="$("$BASH" "$ROOT/scripts/mb.sh" codes "$FIX/matterbridge-paired.log")"
+check "codes says already paired"       contains "$out" "already paired"
+check "codes fails without a robot"     eval "! \"\$BASH\" \"$ROOT/scripts/mb.sh\" codes \"$FIX/matterbridge-auth.log\" >/dev/null 2>&1"
+
+# --- setup.sh dry run with a fake nvm ------------------------------------------
+make_fake_nvm() {  # $1 = node version the fake nvm reports
+  rm -rf "$TMPHOME/.nvm"
+  local bin="$TMPHOME/.nvm/versions/node/$1/bin"
+  mkdir -p "$bin" "$TMPHOME/.nvm/versions/node/$1/lib/node_modules"
+  FAKE_NODE="$bin/node"
+  printf '#!/bin/sh\necho %s\n' "$1" > "$FAKE_NODE"; chmod +x "$FAKE_NODE"
+  cat > "$TMPHOME/.nvm/nvm.sh" <<EOF
+nvm() {
+  case "\$1" in
+    --version) echo 0.40.3 ;;
+    which) echo "$FAKE_NODE" ;;
+    version) echo "\${FAKE_DEFAULT:-N/A}" ;;
+    *) echo "nvm \$*" ;;
+  esac
+}
+EOF
+}
+printf 'export NVM_DIR="/Volumes/OldMac/.nvm"\n' > "$TMPHOME/.zshrc"
+
+run_setup() {
+  HOME="$TMPHOME" NVM_DIR="" ZSHRC="$TMPHOME/.zshrc" SKIP_PLATFORM_CHECK=1 \
+  LAUNCHD_PLIST="$PLIST" HOMEBRIDGE_PLIST="${HB_PLIST:-$FIX/missing.plist}" PATH="/usr/bin:/bin" \
+    "$BASH" "$ROOT/scripts/setup.sh" --dry-run "$@" 2>&1
+}
+
+if [ "$(id -u)" -eq 0 ]; then
+  printf 'skip  setup.sh dry runs (they refuse to run as root)\n'
+else
+  make_fake_nvm v24.21.0
+  BIN="$TMPHOME/.nvm/versions/node/v24.21.0/bin"
+  PLIST="$FIX/missing.plist"
+  out="$(run_setup)"; rc=$?
+  check "setup dry run exits 0"              test "$rc" -eq 0
+  check "setup warns about stale NVM_DIR"    contains "$out" "/Volumes/OldMac/.nvm, which doesn't exist"
+  check "setup keeps a new enough node"      not_contains "$out" "nvm install"
+  check "setup installs matterbridge"        contains "$out" "$FAKE_NODE $BIN/npm install -g --omit=dev matterbridge@latest matterbridge-dyson-robot@latest"
+  check "setup registers the plugin"         contains "$out" "$FAKE_NODE $BIN/matterbridge --homedir $TMPHOME --add matterbridge-dyson-robot"
+  check "setup installs the launchd job"     contains "$out" "sudo install -m 644 -o root -g wheel"
+  check "setup loads the launchd job"        contains "$out" "sudo launchctl bootstrap system $FIX/missing.plist"
+  check "setup keeps Mac awake"              contains "$out" "sudo pmset -c sleep 0"
+  check "setup sets nvm default"             contains "$out" "nvm alias default 24"
+  check "setup prints next steps"            contains "$out" "START AUTH"
+
+  out="$(run_setup --skip-sleep)"
+  check "setup --skip-sleep"                 not_contains "$out" "pmset"
+
+  PLIST="$FIX/matterbridge-root.plist"
+  out="$(run_setup)"
+  check "setup replaces a root-run job"      contains "$out" "runs Matterbridge as root. Replacing it"
+  check "setup stops the old job first"      contains "$out" "sudo launchctl bootout system/matterbridge"
+
+  PLIST="$FIX/missing.plist"
+  HB_PLIST="$FIX/matterbridge-root.plist"
+  out="$(run_setup)"
+  check "setup mentions old Homebridge"      contains "$out" "Homebridge is also installed"
+  unset HB_PLIST
+
+  make_fake_nvm v24.11.0
+  out="$(run_setup)"
+  check "setup upgrades a too-old node"      contains "$out" "older than 24.21.0"
+  check "setup runs nvm install 24"          contains "$out" "nvm install 24"
+
+  out="$(run_setup --fix-nvm-dir)"
+  check "setup --fix-nvm-dir announces fix"  contains "$out" "Set NVM_DIR to"
+  out="$(run_setup --node 21)"
+  check "setup rejects node 21"              contains "$out" "isn't supported"
+fi
+
+printf '\n%s passed, %s failed\n' "$pass" "$failed"
+[ "$failed" -eq 0 ]

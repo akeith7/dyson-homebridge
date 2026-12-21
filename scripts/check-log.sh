@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# Reads the Matterbridge log and explains the messages that matter for a
+# Dyson robot: what each one means and what to do.
+#
+# Usage: scripts/check-log.sh [options] [log-file ...]
+#   --lines <n>   Read the last n lines of each file (default 5000)
+#   --all         Read whole files
+#   -h, --help    Show this help
+#
+# Default log files: ~/Library/Logs/Matterbridge/matterbridge.log and .err
+# Excerpts are passed through redact-log.sh, so they're safe to share.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=lib/common.sh
+. "$SCRIPT_DIR/lib/common.sh"
+
+LINES_TO_READ=5000
+FILES=""
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --lines) LINES_TO_READ="${2:-}"; shift ;;
+    --all) LINES_TO_READ=0 ;;
+    -h|--help) print_help "${BASH_SOURCE[0]}"; exit 0 ;;
+    -*) die "Unknown option: $1" ;;
+    *) FILES="$FILES
+$1" ;;
+  esac
+  shift
+done
+if [ -z "$FILES" ]; then
+  FILES="
+$MB_LOG
+$MB_ERR"
+fi
+
+TMP="$(mktemp)"
+trap 'rm -f "$TMP"' EXIT
+while IFS= read -r f; do
+  [ -n "$f" ] || continue
+  [ -r "$f" ] || continue
+  if [ "$LINES_TO_READ" = "0" ]; then cat "$f"; else tail -n "$LINES_TO_READ" "$f"; fi
+done <<EOF | sed -E $'s/\033\\[[0-9;]*m//g' > "$TMP"
+$FILES
+EOF
+if [ ! -s "$TMP" ]; then
+  die "Nothing to read in:$(printf '%s' "$FILES" | tr '\n' ' '). Has Matterbridge started once?"
+fi
+
+redact() { "$BASH" "$SCRIPT_DIR/redact-log.sh"; }
+
+# level @@ pattern (ERE) @@ what it means @@ what to do
+# Levels: error (needs action), action (a step for you), normal (expected,
+# nothing to do), note (worth knowing).
+KNOWN_MESSAGES='action@@MyDyson account requires authorisation@@The plugin hasn'"'"'t signed in to MyDyson yet.@@In the plugin config, enter your MyDyson email and password and click START AUTH (docs/setup-guide.md, Step 4).
+action@@containing an OTP code@@Dyson emailed you a sign-in code.@@Enter the code in the plugin config and click SUBMIT CODE, then CONFIRM.
+action@@MyDyson account access authorised; Restart Matterbridge@@Sign-in worked.@@Restart Matterbridge (scripts/mb.sh restart), then run scripts/mb.sh protect.
+error@@MyDyson account token expired@@The saved MyDyson sign-in no longer works.@@Sign in again in the plugin config: START AUTH, then the emailed code.
+normal@@Too many requests@@Dyson'"'"'s servers are limiting sign-in attempts.@@Wait a few minutes before you try again.
+error@@is not in MyDyson account@@A device in the plugin config isn'"'"'t in your MyDyson account.@@Add the robot in the MyDyson app, or remove the device from the plugin config.
+error@@\(unsupported\)@@A device in your account isn'"'"'t supported by the plugin.@@Check the model in the device list above it. Update the plugin: scripts/setup.sh --upgrade
+note@@Spot\+Scrub Ai \(RB05\) is incomplete@@The plugin'"'"'s Spot+Scrub Ai support is experimental, built from another owner'"'"'s logs.@@Expected. Some warnings are normal. Report problems to matterbridge-dyson-robot with a redacted log.
+note@@unrecognised by this plugin|Received unknown .*fault|Unexpected @@The robot sent something the plugin doesn'"'"'t recognize yet.@@Usually harmless with a Spot+Scrub. If something breaks, report it upstream with a redacted log.
+action@@active fault@@The robot reported a fault, such as being stuck.@@Check the robot and the MyDyson app, fix the cause, and clear the error.
+normal@@RVC map .* is out of date@@The robot hasn'"'"'t downloaded an edit you made in MyDyson.@@Nothing: it syncs by itself.
+normal@@MQTT client reconnecting@@A short drop in the link to Dyson'"'"'s cloud.@@Nothing, if it doesn'"'"'t repeat for minutes on end.
+error@@Port [0-9]+ is already in use|EADDRINUSE@@Another program is using a port Matterbridge needs.@@Quit the other program (an old Homebridge, or a second Matterbridge), then run scripts/mb.sh restart.
+error@@Commissioning failed@@Pairing with a Matter controller failed.@@Remove the robot from Home, restart Matterbridge, and add it again with scripts/mb.sh codes.'
+
+found_error=0
+printf '%sKnown messages%s\n' "$C_BOLD" "$C_RESET"
+matches=0
+while IFS= read -r entry; do
+  [ -n "$entry" ] || continue
+  level="${entry%%@@*}"; rest="${entry#*@@}"
+  pattern="${rest%%@@*}"; rest="${rest#*@@}"
+  meaning="${rest%%@@*}"; action="${rest#*@@}"
+  count="$(grep -Ec "$pattern" "$TMP" || true)"
+  [ "$count" -gt 0 ] || continue
+  matches=$((matches + 1))
+  case "$level" in
+    error)  label="${C_RED}ERROR ${C_RESET}"; found_error=1 ;;
+    action) label="${C_YELLOW}ACTION${C_RESET}" ;;
+    note)   label="${C_DIM}NOTE  ${C_RESET}" ;;
+    *)      label="${C_GREEN}NORMAL${C_RESET}" ;;
+  esac
+  times="times"; [ "$count" -eq 1 ] && times="time"
+  last="$(grep -E "$pattern" "$TMP" | tail -n 1 | redact | cut -c1-160)"
+  printf '\n  %s  %s (seen %s %s)\n' "$label" "$meaning" "$count" "$times"
+  printf '          Last: %s\n' "$last"
+  printf '          Do:   %s\n' "$action"
+done <<EOF
+$KNOWN_MESSAGES
+EOF
+[ "$matches" -gt 0 ] || printf '  None of the known messages.\n'
+
+printf '\n%sProgress%s\n' "$C_BOLD" "$C_RESET"
+if grep -q "Matterbridge started at" "$TMP"; then
+  ok "Matterbridge started."
+else
+  warn "No \"Matterbridge started\" line. Check scripts/mb.sh status."
+fi
+selected="$(grep -E 'devices? in (MyDyson )?account, [0-9]+ devices? selected' "$TMP" | tail -n 1 | sed -E 's/.*[^0-9]([0-9]+ devices? in (MyDyson )?account)/\1/; s/:$//' || true)"
+if [ -n "$selected" ]; then
+  ok "MyDyson: $selected"
+else
+  warn "The plugin hasn't listed your MyDyson devices yet. Sign in to MyDyson (docs/setup-guide.md, Step 4)."
+fi
+robot="$(grep -E 'Server node for .* is (not|already) commissioned' "$TMP" \
+  | grep -Ev "Server node for (Matterbridge|$PLUGIN_NAME) is" | tail -n 1 || true)"
+case "$robot" in *"already commissioned"*) robot_paired=1 ;; *) robot_paired=0 ;; esac
+if [ "$robot_paired" = "1" ]; then
+  ok "The robot is paired with Home: $(printf '%s' "$robot" | sed -E 's/.*Server node for (.*) is already.*/\1/')"
+elif [ -n "$robot" ]; then
+  ok "The robot is ready to pair: $(printf '%s' "$robot" | sed -E 's/.*Server node for (.*) is not.*/\1/'). Run scripts/mb.sh codes"
+else
+  info "No robot node yet. It appears once the plugin finds the robot in your MyDyson account."
+fi
+rooms="$(grep -E 'Service Area' "$TMP" | tail -n 1 | sed -E 's/.*(Service Area)/\1/' || true)"
+[ -z "$rooms" ] || info "Last room command: $rooms"
+
+exit "$found_error"

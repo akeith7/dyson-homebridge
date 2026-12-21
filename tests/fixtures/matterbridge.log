@@ -1,0 +1,20 @@
+[09:00:00.010] [Matterbridge] Matterbridge started at 12/21/2026, 9:00:00 AM
+[09:00:01.000] [Matterbridge] Creating server node for Matterbridge on port 5540 with passcode 20242025 and discriminator 3850...
+[09:00:01.100] [Matterbridge] Server node for Matterbridge is not commissioned. Pair to commission.
+[09:00:01.101] [Matterbridge] QR Code URL: https://project-chip.github.io/connectedhomeip/qrcode.html?data=MT:-24J0AFN00KA0648G00
+[09:00:01.102] [Matterbridge] Manual pairing code [36m11112223333[0m discriminator [36m3850[0m short discriminator [36m15[0m passcode [36m20242025[0m
+[09:00:02.000] [Dyson Robot] Account: someone@example.com (global)
+[09:00:02.500] [Dyson Robot] Account authorisation complete: AbCdEf123456SecretTokenValue==
+[09:00:03.000] [Dyson Robot] 1 device in MyDyson account, 1 device selected:
+[09:00:03.001] [Dyson Robot]     NK6-EU-MAA0717A  "Dyson Spot+Scrub Ai"  RB05  RB05  Dyson Spot+Scrub Ai  RB05PR.01.109.6314  Supported
+[09:00:04.000] [Dyson Spot+Scrub Ai] Support for Dyson Spot+Scrub Ai (RB05) is incomplete.
+[09:00:05.000] [Matterbridge] Creating server node for DysonSpot+ScrubAi on port 5541 with passcode 20202021 and discriminator 3840...
+[09:00:05.100] [Matterbridge] Server node for DysonSpot+ScrubAi is not commissioned. Pair to commission.
+[09:00:05.101] [Matterbridge] QR Code URL: https://project-chip.github.io/connectedhomeip/qrcode.html?data=MT:Y.K9042C00KA0648G00
+[09:00:05.102] [Matterbridge] Manual pairing code [36m34970112332[0m discriminator [36m3840[0m short discriminator [36m15[0m passcode [36m20202021[0m
+[09:00:06.000] [Dyson Robot] Registered 1 Dyson device
+[09:12:00.000] [Dyson Spot+Scrub Ai] MQTT client reconnecting in 5 seconds...
+[09:20:00.000] [Dyson Spot+Scrub Ai] RVC map 2b7c is out of date (3 < 4)
+[09:30:00.000] [Dyson Spot+Scrub Ai] 2 of 7 reported fault codes unrecognised by this plugin:
+[09:41:00.000] [Dyson Spot+Scrub Ai] 1 active fault:
+[09:41:00.001] [Dyson Spot+Scrub Ai] Service Area command: SelectAreas 1, 3
