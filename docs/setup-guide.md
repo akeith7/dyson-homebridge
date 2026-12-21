@@ -133,6 +133,7 @@ Run `scripts/doctor.sh` first. It checks the Mac, Node.js, Matterbridge, the ser
 | MyDyson account access authorised; Restart Matterbridge | Sign-in worked. | Run `scripts/mb.sh restart`, then `scripts/mb.sh protect`. |
 | MyDyson account token expired | The saved sign-in stopped working. | Sign in again (Step 4). |
 | Too many requests | Dyson is limiting sign-in attempts. | Wait a few minutes. |
+| Unexpected structure of Dyson cloud API response | Dyson's cloud sent a value the plugin doesn't know yet, often from new robot firmware. | Run `scripts/check-log.sh` to see which field. For capabilities, see [New firmware capabilities](#new-firmware-capabilities). |
 | (unsupported) next to a device | The plugin doesn't support that model. | Run `scripts/setup.sh --upgrade`. If it's still unsupported, report it. |
 | Support for Dyson Spot+Scrub Ai (RB05) is incomplete | The experimental-support notice. | Nothing: it appears at every start. |
 | … unrecognised by this plugin, or Received unknown … fault | The robot sent something the plugin doesn't know yet. | Usually harmless. Report it if something breaks. |
@@ -150,6 +151,20 @@ Everyday commands:
 | `scripts/mb.sh restart` | Restarts it. |
 | `scripts/mb.sh logs` | Follows the log. |
 | `scripts/mb.sh reinstall` | Rewrites the service for nvm's current Node 24. |
+
+## New firmware capabilities
+
+Each Dyson device tells MyDyson which features its firmware has, as a list of capability names. The plugin accepts only the names it knows, and if a device reports a new one, it rejects your whole device list. The robot then never appears. `scripts/check-log.sh` shows this as a "Dyson cloud reply" error ending in `capabilities[…] is not a valid enum value`.
+
+To let the plugin accept the new names:
+
+```bash
+scripts/allow-capability.sh --from-log
+```
+
+It reads the capability names from the log, adds only the ones the plugin doesn't know, keeps a backup of the two plugin files it changes, and restarts Matterbridge. To preview the change first, add `--dry-run`. To undo it, run `scripts/allow-capability.sh --revert`.
+
+A plugin update replaces the change. If the update still doesn't know the names, run the script again. Report the names upstream so a release includes them (see [Report a problem](#report-a-problem)).
 
 ## Remove Homebridge
 

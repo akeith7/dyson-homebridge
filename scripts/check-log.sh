@@ -5,6 +5,7 @@
 # Usage: scripts/check-log.sh [options] [log-file ...]
 #   --lines <n>   Read the last n lines of each file (default 5000)
 #   --all         Read whole files
+#   --all-runs    Include earlier Matterbridge runs (default: the latest run only)
 #   -h, --help    Show this help
 #
 # Default log files: ~/Library/Logs/Matterbridge/matterbridge.log and .err
@@ -16,12 +17,14 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/lib/common.sh"
 
 LINES_TO_READ=5000
+ALL_RUNS=0
 FILES=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --lines) LINES_TO_READ="${2:-}"; shift ;;
     --all) LINES_TO_READ=0 ;;
+    --all-runs) ALL_RUNS=1 ;;
     -h|--help) print_help "${BASH_SOURCE[0]}"; exit 0 ;;
     -*) die "Unknown option: $1" ;;
     *) FILES="$FILES
@@ -48,6 +51,17 @@ if [ ! -s "$TMP" ]; then
   die "Nothing to read in:$(printf '%s' "$FILES" | tr '\n' ' '). Has Matterbridge started once?"
 fi
 
+# Keep only the latest Matterbridge run, so messages that a restart has
+# since resolved don't show up as current problems.
+if [ "$ALL_RUNS" = "0" ]; then
+  start_line="$(grep -nE 'Matterbridge is starting|Matterbridge started at' "$TMP" | tail -n 1 | cut -d: -f1)"
+  if [ -n "$start_line" ]; then
+    # Include the "is starting" line just before "started at".
+    [ "$start_line" -gt 1 ] && start_line=$((start_line - 1))
+    tail -n +"$start_line" "$TMP" > "$TMP.run" && mv "$TMP.run" "$TMP"
+  fi
+fi
+
 redact() { "$BASH" "$SCRIPT_DIR/redact-log.sh"; }
 
 # level @@ pattern (ERE) @@ what it means @@ what to do
@@ -63,7 +77,8 @@ normal@@Too many requests@@Dyson'"'"'s servers are limiting sign-in attempts.@@W
 error@@is not in MyDyson account@@A device in the plugin config isn'"'"'t in your MyDyson account.@@Add the robot in the MyDyson app, or remove the device from the plugin config.
 error@@\(unsupported\)@@A device in your account isn'"'"'t supported by the plugin.@@Check the model in the device list above it. Update the plugin: scripts/setup.sh --upgrade
 note@@Spot\+Scrub Ai \(RB05\) is incomplete@@The plugin'"'"'s Spot+Scrub Ai support is experimental, built from another owner'"'"'s logs.@@Expected. Some warnings are normal. Report problems to matterbridge-dyson-robot with a redacted log.
-note@@unrecognised by this plugin|Received unknown .*fault|Unexpected @@The robot sent something the plugin doesn'"'"'t recognize yet.@@Usually harmless with a Spot+Scrub. If something breaks, report it upstream with a redacted log.
+error@@Unexpected structure of Dyson cloud API response|Failed to parse Dyson cloud API response@@Dyson'"'"'s cloud sent a reply the plugin doesn'"'"'t accept, so it can'"'"'t load your devices.@@See "Dyson cloud reply" below for which field it rejected.
+note@@unrecognised by this plugin|Received unknown .*fault|Unexpected [^:]+: [A-Za-z]+ = '"'"'@@The robot sent something the plugin doesn'"'"'t recognize yet.@@Usually harmless with a Spot+Scrub. If something breaks, report it upstream with a redacted log.
 action@@active fault@@The robot reported a fault, such as being stuck.@@Check the robot and the MyDyson app, fix the cause, and clear the error.
 normal@@RVC map .* is out of date@@The robot hasn'"'"'t downloaded an edit you made in MyDyson.@@Nothing: it syncs by itself.
 normal@@MQTT client reconnecting@@A short drop in the link to Dyson'"'"'s cloud.@@Nothing, if it doesn'"'"'t repeat for minutes on end.
@@ -97,6 +112,23 @@ $KNOWN_MESSAGES
 EOF
 [ "$matches" -gt 0 ] || printf '  None of the known messages.\n'
 
+if grep -qE 'Unexpected structure of Dyson cloud API response' "$TMP"; then
+  printf '\n%sDyson cloud reply%s (fields only; the reply itself is left out)\n' "$C_BOLD" "$C_RESET"
+  details="$(cloud_validation_lines "$TMP" | tail -n 12 | redact)"
+  if [ -n "$details" ]; then
+    printf '%s\n' "$details" | sed 's/^/    /'
+  else
+    info "No validation lines found. Check the Matterbridge log around the error."
+  fi
+  case "$details" in
+    *capabilities*"not a valid enum value"*)
+      printf '\n'
+      info "Your Dyson's firmware reports a capability this plugin version doesn't know."
+      info "Fix: scripts/allow-capability.sh --from-log, then report the names upstream"
+      info "(docs/setup-guide.md, \"Report a problem\")." ;;
+  esac
+fi
+
 printf '\n%sProgress%s\n' "$C_BOLD" "$C_RESET"
 if grep -q "Matterbridge started at" "$TMP"; then
   ok "Matterbridge started."
@@ -106,6 +138,8 @@ fi
 selected="$(grep -E 'devices? in (MyDyson )?account, [0-9]+ devices? selected' "$TMP" | tail -n 1 | sed -E 's/.*[^0-9]([0-9]+ devices? in (MyDyson )?account)/\1/; s/:$//' || true)"
 if [ -n "$selected" ]; then
   ok "MyDyson: $selected"
+elif grep -qE 'Unexpected structure of Dyson cloud API response' "$TMP"; then
+  warn "The plugin couldn't list your MyDyson devices: see \"Dyson cloud reply\" above."
 else
   warn "The plugin hasn't listed your MyDyson devices yet. Sign in to MyDyson (docs/setup-guide.md, Step 4)."
 fi

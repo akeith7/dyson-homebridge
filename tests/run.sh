@@ -120,6 +120,79 @@ out="$("$BASH" "$ROOT/scripts/mb.sh" codes "$FIX/matterbridge-paired.log")"
 check "codes says already paired"       contains "$out" "already paired"
 check "codes fails without a robot"     eval "! \"\$BASH\" \"$ROOT/scripts/mb.sh\" codes \"$FIX/matterbridge-auth.log\" >/dev/null 2>&1"
 
+# --- Dyson cloud reply errors ------------------------------------------------
+CLOUD="$FIX/matterbridge-cloud-error.log"
+caps="$(log_capabilities "$CLOUD")"
+check "capabilities found in log"       contains "$caps" "AllAreasClean"
+check "capabilities include DeleteRoom" contains "$caps" "DeleteRoom"
+for secret in NK6-EU-MAA0717A QWxhZGRpbjpvcGVuc2VzYW1l RB05PR; do
+  check "capabilities omit $secret"     not_contains "$caps" "$secret"
+done
+vlines="$(cloud_validation_lines "$CLOUD")"
+check "validation lines name the field" contains "$vlines" "capabilities[12] is not a valid enum value"
+check "validation lines name the call"  contains "$vlines" "GET /v3/manifest:"
+check "validation lines omit the reply" not_contains "$vlines" "QWxhZGRpbjpvcGVuc2VzYW1l"
+check "validation lines skip config"    not_contains "$vlines" "PLATFORM_CONFIG"
+
+out="$("$BASH" "$ROOT/scripts/check-log.sh" "$CLOUD" 2>&1)"; rc=$?
+check "check-log cloud error exit 1"    test "$rc" -eq 1
+check "check-log flags the cloud error" contains "$out" "reply the plugin doesn't accept"
+check "check-log shows the field"       contains "$out" "capabilities[12] is not a valid enum value"
+check "check-log suggests the fix"      contains "$out" "scripts/allow-capability.sh --from-log"
+check "check-log omits the reply"       not_contains "$out" "QWxhZGRpbjpvcGVuc2VzYW1l"
+check "check-log omits the serial"      not_contains "$out" "NK6-EU-MAA0717A"
+check "check-log not a harmless note"   not_contains "$out" "doesn't recognize yet"
+check "check-log progress points to it" contains "$out" "couldn't list your MyDyson devices"
+check "check-log reads the latest run"  not_contains "$out" "has no MyDyson account yet"
+out="$("$BASH" "$ROOT/scripts/check-log.sh" --all-runs "$CLOUD" 2>&1)"
+check "check-log --all-runs sees older" contains "$out" "has no MyDyson account yet"
+
+# --- capability patch (needs Node.js) -----------------------------------------
+if command -v node >/dev/null 2>&1; then
+  PATCHER="$ROOT/scripts/lib/capability-patch.mjs"
+  cp -R "$FIX/fake-plugin" "$TMPHOME/plugin"
+  P="$TMPHOME/plugin"
+  check "patch: lists unknown names"    test "$(node "$PATCHER" "$P" unknown Mapping DeleteRoom AllAreasClean | tr '\n' ' ')" = "DeleteRoom AllAreasClean "
+  check "patch: rejects bad names"      eval "! node \"$PATCHER\" \"$P\" add 'bad name' >/dev/null 2>&1"
+  node "$PATCHER" "$P" add DeleteRoom AllAreasClean >/dev/null
+  check "patch: checker accepts new"    contains "$(cat "$P/dist/ti/dyson-cloud-types-ti.js")" '    "DeleteRoom": "DeleteRoom",'
+  check "patch: enum accepts new"       contains "$(cat "$P/dist/dyson-cloud-types.js")" '    DysonManifestCapability["DeleteRoom"] = "DeleteRoom";'
+  check "patch: keeps old entries"      contains "$(cat "$P/dist/ti/dyson-cloud-types-ti.js")" '"SelfCleanV2": "SelfCleanV2",'
+  check "patch: block still closes"     contains "$(cat "$P/dist/ti/dyson-cloud-types-ti.js")" $'"AllAreasClean": "AllAreasClean",\n});'
+  check "patch: nothing left unknown"   test -z "$(node "$PATCHER" "$P" unknown DeleteRoom AllAreasClean)"
+  check "patch: backups made"           test -f "$P/dist/ti/dyson-cloud-types-ti.js.kit-backup"
+  node "$PATCHER" "$P" add DeleteRoom >/dev/null
+  check "patch: second add is a no-op"  test "$(grep -c DeleteRoom "$P/dist/ti/dyson-cloud-types-ti.js")" -eq 1
+  node "$PATCHER" "$P" revert >/dev/null
+  check "patch: revert restores"        cmp -s "$FIX/fake-plugin/dist/ti/dyson-cloud-types-ti.js" "$P/dist/ti/dyson-cloud-types-ti.js"
+  check "patch: revert restores enum"   cmp -s "$FIX/fake-plugin/dist/dyson-cloud-types.js" "$P/dist/dyson-cloud-types.js"
+  printf 'export const Other = 1;\n' > "$P/dist/dyson-cloud-types.js"
+  check "patch: refuses unknown layout" eval "! node \"$PATCHER\" \"$P\" add DeleteRoom >/dev/null 2>&1"
+  check "patch: left checker untouched" cmp -s "$FIX/fake-plugin/dist/ti/dyson-cloud-types-ti.js" "$P/dist/ti/dyson-cloud-types-ti.js"
+  rm -rf "$P"
+
+  cp -R "$FIX/fake-plugin" "$TMPHOME/plugin"
+  allow() {
+    MB_PLUGIN_DIR="$P" NODE="$(command -v node)" MB_LOG="${ALLOW_LOG:-$CLOUD}" MB_ERR="$FIX/missing.log" \
+      "$BASH" "$ROOT/scripts/allow-capability.sh" --no-restart "$@" 2>&1
+  }
+  out="$(allow --from-log --dry-run)"
+  check "allow: dry run lists names"    contains "$out" "would add AllAreasClean AllAreasCleanSettings"
+  check "allow: dry run changes nothing" cmp -s "$FIX/fake-plugin/dist/ti/dyson-cloud-types-ti.js" "$P/dist/ti/dyson-cloud-types-ti.js"
+  out="$(allow --from-log)"
+  check "allow: adds from the log"      contains "$out" "added AllAreasClean, AllAreasCleanSettings"
+  check "allow: says how to restart"    contains "$out" "scripts/mb.sh restart"
+  out="$(allow --from-log)"
+  check "allow: rerun changes nothing"  contains "$out" "already accepts all of them"
+  out="$(allow --revert)"
+  check "allow: revert restores"        cmp -s "$FIX/fake-plugin/dist/ti/dyson-cloud-types-ti.js" "$P/dist/ti/dyson-cloud-types-ti.js"
+  out="$(ALLOW_LOG="$FIX/matterbridge-auth.log" allow --from-log)"
+  check "allow: no lists in log fails"  contains "$out" "No capability lists"
+  rm -rf "$P"
+else
+  printf 'skip  capability patch tests (Node.js not installed)\n'
+fi
+
 # --- setup.sh dry run with a fake nvm ------------------------------------------
 make_fake_nvm() {  # $1 = node version the fake nvm reports
   rm -rf "$TMPHOME/.nvm"

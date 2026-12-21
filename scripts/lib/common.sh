@@ -262,6 +262,32 @@ protect_data() {
   return 0
 }
 
+# Where matterbridge-dyson-robot is installed for NODE.
+plugin_dir() {
+  printf '%s\n' "${MB_PLUGIN_DIR:-$NODE_BIN/../lib/node_modules/$PLUGIN_NAME}"
+}
+
+# Strip colors and the "[time] [source] " prefix from log lines.
+log_messages() {
+  sed -E $'s/\033\\[[0-9;]*m//g; s/^\\[[^]]*\\] \\[[^]]*\\] ?//' "$@"
+}
+
+# The request and validation lines the plugin logs when a Dyson cloud reply
+# doesn't match what it expects. They name fields, never values, so they're
+# safe to share. The reply itself, logged after them, is left out: it can
+# hold serial numbers and credentials.
+cloud_validation_lines() {
+  grep -hE '(GET|POST|PUT) /[^ ]*:|(├|└|│)─? ?(response|request)' "$@" 2>/dev/null || true
+}
+
+# Capability names in the device lists the plugin logged, one per line.
+# Only quoted words inside "capabilities: [...]" are printed.
+log_capabilities() {
+  log_messages "$@" 2>/dev/null \
+    | LC_ALL=C awk '/capabilities:/ {p=1; n=0} p {print; n++} p && (/\]/ || /null/ || n>30) {p=0}' \
+    | grep -oE "'[A-Za-z0-9]+'" | tr -d "'" | sort -u || true
+}
+
 # Permission bits of a file, on macOS or Linux.
 file_mode() {
   stat -f '%Lp' "$1" 2>/dev/null || stat -c '%a' "$1" 2>/dev/null
