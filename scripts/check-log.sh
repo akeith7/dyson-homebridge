@@ -147,13 +147,15 @@ robot="$(grep -E 'Server node for .* is (not|already) commissioned' "$TMP" \
   | grep -Ev "Server node for (Matterbridge|$PLUGIN_NAME) is" | tail -n 1 || true)"
 case "$robot" in *"already commissioned"*) robot_paired=1 ;; *) robot_paired=0 ;; esac
 if [ "$robot_paired" = "1" ]; then
-  ok "The robot is paired with Home: $(printf '%s' "$robot" | sed -E 's/.*Server node for (.*) is already.*/\1/')"
+  robot_name="$(printf '%s' "$robot" | redact | sed -E 's/.*Server node for (.*) is already.*/\1/')"
+  ok "The robot is paired with Home: $robot_name"
 elif [ -n "$robot" ]; then
-  ok "The robot is ready to pair: $(printf '%s' "$robot" | sed -E 's/.*Server node for (.*) is not.*/\1/'). Run scripts/mb.sh codes"
+  robot_name="$(printf '%s' "$robot" | redact | sed -E 's/.*Server node for (.*) is not.*/\1/')"
+  ok "The robot is ready to pair: $robot_name. Run scripts/mb.sh codes"
 else
   info "No robot node yet. It appears once the plugin finds the robot in your MyDyson account."
 fi
 rooms="$(grep -E 'Service Area' "$TMP" | tail -n 1 | sed -E 's/.*(Service Area)/\1/' || true)"
-[ -z "$rooms" ] || info "Last room command: $rooms"
+[ -z "$rooms" ] || info "Last room command: $(printf '%s' "$rooms" | redact)"
 
 exit "$found_error"

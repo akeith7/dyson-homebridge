@@ -106,6 +106,15 @@ check "check-log points to START AUTH"  contains "$out" "click START AUTH"
 
 out="$("$BASH" "$ROOT/scripts/check-log.sh" "$FIX/matterbridge-paired.log")"
 check "check-log robot paired"          contains "$out" "paired with Home: DysonSpot+ScrubAi"
+sensitive="$TMPHOME/matterbridge-sensitive.log"
+printf '%s\n' \
+  'Matterbridge is starting' \
+  '[10:00:02.100] [Matterbridge] Server node for Private Robot someone@example.com NK6-EU-MAA0717A is not commissioned.' \
+  '[10:00:03.100] [Dyson Robot] Service Area command: SelectAreas someone@example.com 1, 3' > "$sensitive"
+out="$("$BASH" "$ROOT/scripts/check-log.sh" "$sensitive" 2>&1)"
+check "check-log redacts robot email"   not_contains "$out" "someone@example.com"
+check "check-log redacts robot serial"  not_contains "$out" "NK6-EU-MAA0717A"
+check "check-log redacts room email"    not_contains "$out" "someone@example.com"
 out="$("$BASH" "$ROOT/scripts/check-log.sh" "$FIX/matterbridge.log" "$FIX/matterbridge-auth.log" 2>&1)"
 check "check-log reads several files"   contains "$out" "START AUTH"
 check "check-log missing file fails"    eval "! \"\$BASH\" \"$ROOT/scripts/check-log.sh\" \"$FIX/missing.log\" >/dev/null 2>&1"
