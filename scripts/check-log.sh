@@ -53,7 +53,9 @@ redact() { "$BASH" "$SCRIPT_DIR/redact-log.sh"; }
 # level @@ pattern (ERE) @@ what it means @@ what to do
 # Levels: error (needs action), action (a step for you), normal (expected,
 # nothing to do), note (worth knowing).
-KNOWN_MESSAGES='action@@MyDyson account requires authorisation@@The plugin hasn'"'"'t signed in to MyDyson yet.@@In the plugin config, enter your MyDyson email and password and click START AUTH (docs/setup-guide.md, Step 4).
+KNOWN_MESSAGES='action@@dysonAccount is missing@@The plugin has no MyDyson account yet. Expected right after setup.@@In the plugin config, enter your MyDyson email and password and click START AUTH (docs/setup-guide.md, Step 4).
+error@@is in error state@@A plugin failed to start, so Matterbridge holds back the whole bridge.@@Fix the error logged just before it (often the missing MyDyson sign-in), then restart Matterbridge.
+action@@MyDyson account requires authorisation@@The plugin hasn'"'"'t signed in to MyDyson yet.@@In the plugin config, enter your MyDyson email and password and click START AUTH (docs/setup-guide.md, Step 4).
 action@@containing an OTP code@@Dyson emailed you a sign-in code.@@Enter the code in the plugin config and click SUBMIT CODE, then CONFIRM.
 action@@MyDyson account access authorised; Restart Matterbridge@@Sign-in worked.@@Restart Matterbridge (scripts/mb.sh restart), then run scripts/mb.sh protect.
 error@@MyDyson account token expired@@The saved MyDyson sign-in no longer works.@@Sign in again in the plugin config: START AUTH, then the emailed code.
