@@ -1,6 +1,6 @@
 # dyson-homebridge
 
-Put a Dyson Spot+Scrub Ai robot vacuum (or a 360 Vis Nav) in the Apple Home app, using [Matterbridge](https://matterbridge.io) on a Mac and the [matterbridge-dyson-robot](https://github.com/thoukydides/matterbridge-dyson-robot) plugin over Matter.
+Put a Dyson Spot+Scrub Ai robot vacuum (or a 360 Vis Nav), and any Dyson air purifier on the same MyDyson account, in the Apple Home app, using [Matterbridge](https://matterbridge.io) on a Mac and the [matterbridge-dyson-robot](https://github.com/thoukydides/matterbridge-dyson-robot) plugin over Matter.
 
 The robot appears in Home as a real robot vacuum. You can start, pause, and dock it; clean single rooms; choose Vacuum, Mop, or Vacuum and Mop; pick Auto, Quick, Quiet, or Max; see battery, dock activity, and faults; and control it with Siri.
 
@@ -38,7 +38,7 @@ The full walkthrough, with what each step does and why, is in [docs/setup-guide.
 | Script | What it does |
 |---|---|
 | `scripts/setup.sh` | Installs Node.js with nvm, Matterbridge and the plugin, and a launchd service that starts at boot and runs as you. Keeps the Mac awake on power and protects Matterbridge's data. Safe to run again. Add `--dry-run` to preview. |
-| `scripts/mb.sh` | Everyday commands: `restart`, `start`, `stop`, `status`, `logs`, `reinstall`, `codes`, `protect`, and `ui`. |
+| `scripts/mb.sh` | Everyday commands: `restart`, `start`, `stop`, `status`, `logs`, `reinstall`, `codes` (the robot's pairing code; `--bridge` for air purifiers), `protect`, and `ui`. |
 | `scripts/doctor.sh` | Checks the whole install and explains anything off. Read-only. |
 | `scripts/check-log.sh` | Reads the Matterbridge log and explains the messages that matter for the robot. |
 | `scripts/allow-capability.sh` | Lets the plugin accept capability names that newer Dyson firmware reports, when the plugin rejects your device list over them. Backs up what it changes; `--revert` undoes it. |

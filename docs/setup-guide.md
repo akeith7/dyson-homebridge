@@ -1,6 +1,6 @@
 # Dyson Spot+Scrub Ai in Apple Home with Matterbridge: Mac setup guide
 
-Your Dyson Spot+Scrub Ai shows up in the Apple Home app as a real robot vacuum, not a switch. Matterbridge runs on a Mac at home and passes it to Home over Matter, using the free [matterbridge-dyson-robot](https://github.com/thoukydides/matterbridge-dyson-robot) plugin. The same steps work for a Dyson 360 Vis Nav.
+Your Dyson Spot+Scrub Ai shows up in the Apple Home app as a real robot vacuum, not a switch. Matterbridge runs on a Mac at home and passes it to Home over Matter, using the free [matterbridge-dyson-robot](https://github.com/thoukydides/matterbridge-dyson-robot) plugin. The same steps work for a Dyson 360 Vis Nav, and a Dyson air purifier on the same MyDyson account comes along too (see [Add a Dyson air purifier](#add-a-dyson-air-purifier)).
 
 - Start a clean, pause it, and send the robot back to its dock from Home or Control Center.
 - Clean single rooms, using the zones you set up in the MyDyson app.
@@ -106,7 +106,43 @@ It shows the robot's 11-digit manual code and a link that displays its QR code. 
 
 In Home, tap Add (+), then Add Accessory, then More options. Choose the robot (named after the robot in MyDyson), or tap "My Accessory Isn't Shown Here" and enter the manual code. Choose a room and a name, and the robot appears as a robot vacuum tile.
 
-Don't add the **Matterbridge** bridge unless you use Matterbridge for other devices. With only the robot, the bridge is empty. If you added it by mistake, remove it in Home Settings, then Hubs & Bridges.
+Add the **Matterbridge** bridge only if you have a Dyson air purifier or other non-robot devices (see [Add a Dyson air purifier](#add-a-dyson-air-purifier)). With only the robot, the bridge is empty. If you added it by mistake, remove it in Home Settings, then Hubs & Bridges.
+
+## Add a Dyson air purifier
+
+The plugin also supports Dyson air purifiers and fans. If the purifier is in the same MyDyson account as the robot, there's nothing extra to install or sign in to: it appears automatically.
+
+Supported families include Pure Cool and Purifier Cool, Pure Hot+Cool and Purifier Hot+Cool, Pure Humidify+Cool and Purifier Humidify+Cool, Pure Cool Link and Hot+Cool Link, and Purifier Big+Quiet. The plugin's README lists [every model it has been tested with](https://github.com/thoukydides/matterbridge-dyson-robot#compatibility).
+
+1. Make sure the purifier is in your MyDyson account, then restart Matterbridge.
+2. Run `scripts/check-log.sh`. Under Progress, it lists each device in your account by model, and says whether the plugin supports it.
+3. Purifiers come through the main **Matterbridge** bridge, not as standalone devices like the robot. Pair the bridge once, using its code:
+
+   ```bash
+   scripts/mb.sh codes --bridge
+   ```
+
+4. In Home, tap Add (+), then Add Accessory, then More options, and choose **Matterbridge** or enter its manual code.
+
+Each purifier then appears as:
+
+| Tile | What it does |
+|---|---|
+| Air Purifier | On and off, fan speed or Auto, night mode, oscillation, and filter life |
+| Air Quality Sensor | Air quality readings |
+| Thermostat (Hot+Cool models only) | Heating |
+
+Apple Home handles grouped Matter devices poorly, so the plugin shows these as separate tiles and leaves out separate temperature and humidity sensors by default. The plugin README's "Apple Home Limitations" section explains the settings that change this.
+
+If `check-log.sh` says your purifier isn't supported, update the plugin with `scripts/setup.sh --upgrade`. If it's still unsupported, report the model upstream (see [Report a problem](#report-a-problem)).
+
+### Another plugin for purifiers
+
+[matterbridge-dyson-care](https://www.npmjs.com/package/matterbridge-dyson-care) is a purifier-only Matterbridge plugin. It offers more controls (oscillation angles, humidifying on Humidify+Cool models, child lock, UV light, and more), and it reaches the purifier on your home network first. It's newer, and its README says it hasn't been tested with every Matter app yet. It doesn't control robot vacuums, so matterbridge-dyson-robot stays for the robot.
+
+If you use it, keep the purifier out of matterbridge-dyson-robot, or it appears in Home twice. In the matterbridge-dyson-robot config, add the purifier's serial number (from the MyDyson app) to **blackList**, then restart Matterbridge.
+
+> If your device list was rejected (a "Dyson cloud reply" error), no device shows up, including the purifier. Fix that first: see [New firmware capabilities](#new-firmware-capabilities).
 
 ## Step 6: Match room names between MyDyson and Home
 
@@ -149,6 +185,7 @@ Everyday commands:
 |---|---|
 | `scripts/mb.sh status` | Shows whether Matterbridge is running. |
 | `scripts/mb.sh restart` | Restarts it. |
+| `scripts/mb.sh codes --bridge` | Prints the Matterbridge bridge's pairing code, for air purifiers. |
 | `scripts/mb.sh logs` | Follows the log. |
 | `scripts/mb.sh reinstall` | Rewrites the service for nvm's current Node 24. |
 
