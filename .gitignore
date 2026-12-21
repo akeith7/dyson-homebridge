@@ -1,0 +1,17 @@
+# Homebridge data is specific to your home: passwords, tokens, pairing
+# codes, serial numbers and maps. Never commit it.
+.homebridge/
+config.json
+config.json.*
+auth.json
+.uix-secrets
+.uix-dashboard.json
+backups/
+persist/
+accessories/
+cleans/
+*.log
+!tests/fixtures/*.log
+
+# macOS
+.DS_Store
