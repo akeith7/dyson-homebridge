@@ -41,6 +41,7 @@ The full walkthrough, with what each step does and why, is in [docs/setup-guide.
 | `scripts/mb.sh` | Everyday commands: `restart`, `start`, `stop`, `status`, `logs`, `reinstall`, `codes`, `protect`, and `ui`. |
 | `scripts/doctor.sh` | Checks the whole install and explains anything off. Read-only. |
 | `scripts/check-log.sh` | Reads the Matterbridge log and explains the messages that matter for the robot. |
+| `scripts/allow-capability.sh` | Lets the plugin accept capability names that newer Dyson firmware reports, when the plugin rejects your device list over them. Backs up what it changes; `--revert` undoes it. |
 | `scripts/redact-log.sh` | Removes your MyDyson token, pairing codes, serial numbers, and email addresses from a log before you share it. |
 
 All scripts run on the bash 3.2 that ships with macOS. Each one takes `--help`.

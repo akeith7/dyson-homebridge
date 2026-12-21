@@ -1,0 +1,48 @@
+[37m[22:59:35.181] [Matterbridge][0m Matterbridge is starting...
+[37m[22:59:35.189] [Matterbridge][0m Matterbridge started at 12/20/2026, 10:59:35 PM
+[37m[22:59:35.678] [Dyson Robot][0m └─ <PLATFORM_CONFIG>.dysonAccount is missing
+[37m[22:59:36.431] [Matterbridge][0m The plugin matterbridge-dyson-robot is in error state.
+[37m[23:08:30.100] [Matterbridge][0m Matterbridge is starting...
+[37m[23:08:30.110] [Matterbridge][0m Matterbridge started at 12/20/2026, 11:08:30 PM
+[37m[23:08:35.709] [Dyson Robot][0m GET /v3/manifest:
+[37m[23:08:35.710] [Dyson Robot][0m └─ response[0] is not a DysonManifestDeviceV3
+[37m[23:08:35.710] [Dyson Robot][0m     └─ response[0].connectedConfiguration is none of DysonManifestConnectedConfiguration, null
+[37m[23:08:35.710] [Dyson Robot][0m         └─ response[0].connectedConfiguration is not a DysonManifestConnectedConfiguration
+[37m[23:08:35.710] [Dyson Robot][0m             └─ response[0].connectedConfiguration.firmware is not a DysonManifestFirmware
+[37m[23:08:35.710] [Dyson Robot][0m                 └─ response[0].connectedConfiguration.firmware.capabilities is none of DysonManifestCapability[], null
+[37m[23:08:35.710] [Dyson Robot][0m                     └─ response[0].connectedConfiguration.firmware.capabilities[12] is not a DysonManifestCapability
+[37m[23:08:35.710] [Dyson Robot][0m                         └─ response[0].connectedConfiguration.firmware.capabilities[12] is not a valid enum value
+[37m[23:08:35.710] [Dyson Robot][0m     [
+[37m[23:08:35.710] [Dyson Robot][0m       {
+[37m[23:08:35.710] [Dyson Robot][0m         serialNumber: [32m'NK6-EU-MAA0717A'[39m,
+[37m[23:08:35.710] [Dyson Robot][0m         name: [32m'Robot'[39m,
+[37m[23:08:35.710] [Dyson Robot][0m         productType: [32m'RB05'[39m,
+[37m[23:08:35.710] [Dyson Robot][0m         connectedConfiguration: {
+[37m[23:08:35.710] [Dyson Robot][0m           mqtt: { localBrokerCredentials: [32m'QWxhZGRpbjpvcGVuc2VzYW1l'[39m, mqttRootTopicLevel: [32m'RB05'[39m },
+[37m[23:08:35.710] [Dyson Robot][0m           firmware: {
+[37m[23:08:35.710] [Dyson Robot][0m             version: [32m'RB05PR.01.109.6314'[39m,
+[37m[23:08:35.710] [Dyson Robot][0m             autoUpdateEnabled: [33mtrue[39m,
+[37m[23:08:35.710] [Dyson Robot][0m             capabilities: [
+[37m[23:08:35.710] [Dyson Robot][0m               [32m'ActiveFaults'[39m,
+[37m[23:08:35.710] [Dyson Robot][0m               [32m'CleaningStrategies'[39m,
+[37m[23:08:35.710] [Dyson Robot][0m               [32m'DirectedCleaning'[39m,
+[37m[23:08:35.710] [Dyson Robot][0m               [32m'DoNotDisturbMode'[39m,
+[37m[23:08:35.710] [Dyson Robot][0m               [32m'DustDetection'[39m,
+[37m[23:08:35.710] [Dyson Robot][0m               [32m'HydrationVeryLowLevel'[39m,
+[37m[23:08:35.710] [Dyson Robot][0m               [32m'Mapping'[39m,
+[37m[23:08:35.710] [Dyson Robot][0m               [32m'Matter'[39m,
+[37m[23:08:35.710] [Dyson Robot][0m               [32m'OutOfBoxState'[39m,
+[37m[23:08:35.710] [Dyson Robot][0m               [32m'ReadyOffDock'[39m,
+[37m[23:08:35.710] [Dyson Robot][0m               [32m'Restrictions'[39m,
+[37m[23:08:35.710] [Dyson Robot][0m               [32m'Scheduling'[39m,
+[37m[23:08:35.710] [Dyson Robot][0m               [32m'AllAreasClean'[39m,
+[37m[23:08:35.710] [Dyson Robot][0m               [32m'AllAreasCleanSettings'[39m,
+[37m[23:08:35.710] [Dyson Robot][0m               [32m'DeleteRoom'[39m
+[37m[23:08:35.710] [Dyson Robot][0m             ]
+[37m[23:08:35.710] [Dyson Robot][0m           }
+[37m[23:08:35.710] [Dyson Robot][0m         }
+[37m[23:08:35.710] [Dyson Robot][0m       }
+[37m[23:08:35.710] [Dyson Robot][0m     ]
+DysonCloudError: Unexpected structure of Dyson cloud API response
+    at DysonCloudUA.requestJSON (file:///Users/someone/.nvm/versions/node/v24.24.0/lib/node_modules/matterbridge-dyson-robot/dist/dyson-cloud-api-ua.js:99:19)
+[37m[23:08:35.899] [Dyson Robot][0m Error: DysonCloudError: Unexpected structure of Dyson cloud API response
