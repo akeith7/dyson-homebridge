@@ -143,8 +143,13 @@ if [ -n "$selected" ]; then
   devices="$(log_messages "$TMP" | awk '
     /devices? in (MyDyson )?account, [0-9]+ devices? selected/ { rows = ""; inlist = 1; next }
     inlist && /^    [^ ]/ {
+      # The plugin prints a header row first.
+      if ($0 ~ /Serial Number +Name +MQTT/) next
       n = split(substr($0, 5), f, /  +/)
-      if (n >= 7) rows = rows sprintf("%s|%s|%s\n", f[4], f[5], f[n])
+      # Match the status anywhere in the row, so trailing control or
+      # padding characters in the log cannot hide it.
+      status = ($0 ~ /\(unsupported\)/) ? "(unsupported)" : (($0 ~ /Supported/) ? "Supported" : "unknown")
+      if (n >= 5) rows = rows sprintf("%s|%s|%s\n", f[4], f[5], status)
       next
     }
     { inlist = 0 }
