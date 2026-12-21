@@ -1,0 +1,10 @@
+[11:00:00.010] [Matterbridge] Matterbridge is starting...
+[11:00:00.020] [Matterbridge] Matterbridge started at 12/21/2026, 11:00:00 AM
+[11:00:01.100] [Matterbridge] Server node for Matterbridge is not commissioned. Pair to commission.
+[11:00:01.101] [Matterbridge] QR Code URL: https://project-chip.github.io/connectedhomeip/qrcode.html?data=MT:-24J0AFN00KA0648G00
+[11:00:01.102] [Matterbridge] Manual pairing code [36m11112223333[0m discriminator [36m3850[0m short discriminator [36m15[0m passcode [36m20242025[0m
+[11:00:03.000] [Dyson Robot] 3 devices in MyDyson account, 2 devices selected:
+[11:00:03.001] [Dyson Robot]     NK6-EU-MAA0717A  "Upstairs"  RB05  RB05  Dyson Spot+Scrub Ai               RB05PR.01.109.6314     Supported
+[11:00:03.002] [Dyson Robot]     P9X-US-RHA1234A  "Bedroom"   438E  TP09  Dyson Purifier Cool Formaldehyde  ECG2PF.30.00.001.0001  Supported
+[11:00:03.003] [Dyson Robot]     H8Z-US-JKA5678B  "Office"    897   HJ10  Dyson HushJet Compact             ?                      (unsupported)
+[11:00:05.100] [Matterbridge] Server node for DysonSpot+ScrubAi is already commissioned.

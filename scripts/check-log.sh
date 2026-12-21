@@ -138,6 +138,27 @@ fi
 selected="$(grep -E 'devices? in (MyDyson )?account, [0-9]+ devices? selected' "$TMP" | tail -n 1 | sed -E 's/.*[^0-9]([0-9]+ devices? in (MyDyson )?account)/\1/; s/:$//' || true)"
 if [ -n "$selected" ]; then
   ok "MyDyson: $selected"
+  # One row per device: model, product and status only. The serial number
+  # and the name you gave the device are left out.
+  devices="$(log_messages "$TMP" | awk '
+    /devices? in (MyDyson )?account, [0-9]+ devices? selected/ { rows = ""; inlist = 1; next }
+    inlist && /^    [^ ]/ {
+      n = split(substr($0, 5), f, /  +/)
+      if (n >= 7) rows = rows sprintf("%s|%s|%s\n", f[4], f[5], f[n])
+      next
+    }
+    { inlist = 0 }
+    END { printf "%s", rows }
+  ')"
+  while IFS='|' read -r model product status; do
+    [ -n "$model" ] || continue
+    case "$status" in
+      Supported) ok "  $model $product: supported" ;;
+      *) warn "  $model $product: not supported by $PLUGIN_NAME. Update it (scripts/setup.sh --upgrade); if it's still unsupported, report it upstream." ;;
+    esac
+  done <<DEVICES
+$devices
+DEVICES
 elif grep -qE 'Unexpected structure of Dyson cloud API response' "$TMP"; then
   warn "The plugin couldn't list your MyDyson devices: see \"Dyson cloud reply\" above."
 else
@@ -152,6 +173,16 @@ elif [ -n "$robot" ]; then
   ok "The robot is ready to pair: $(printf '%s' "$robot" | sed -E 's/.*Server node for (.*) is not.*/\1/'). Run scripts/mb.sh codes"
 else
   info "No robot node yet. It appears once the plugin finds the robot in your MyDyson account."
+fi
+# Air purifiers and other non-robot devices come through the main bridge.
+air="$(printf '%s\n' "${devices:-}" | grep -Ev '^RB' | grep 'Supported$' || true)"
+if [ -n "$air" ]; then
+  bridge="$(grep -E 'Server node for Matterbridge is (not|already) commissioned' "$TMP" | tail -n 1 || true)"
+  case "$bridge" in
+    *"already commissioned"*) ok "The Matterbridge bridge, which carries your air purifier, is paired with Home." ;;
+    *"not commissioned"*) ok "Your air purifier is ready: pair the Matterbridge bridge in Home. Run scripts/mb.sh codes --bridge" ;;
+    *) info "Your air purifier appears through the Matterbridge bridge once Matterbridge starts it." ;;
+  esac
 fi
 rooms="$(grep -E 'Service Area' "$TMP" | tail -n 1 | sed -E 's/.*(Service Area)/\1/' || true)"
 [ -z "$rooms" ] || info "Last room command: $rooms"
