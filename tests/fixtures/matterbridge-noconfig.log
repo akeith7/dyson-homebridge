@@ -1,0 +1,9 @@
+[22:59:35.189] [Matterbridge] Matterbridge started at 12/20/2026, 10:59:35 PM
+[22:59:35.335] [Matterbridge] Creating server node for Matterbridge on port 5540 with passcode 20242025 and discriminator 3850...
+[22:59:35.429] [PluginManager] Loading plugin matterbridge-dyson-robot type AnyPlatform
+[22:59:35.676] [Dyson Robot] matterbridge-dyson-robot version 1.14.6
+[22:59:35.678] [Dyson Robot] Plugin configuration errors:
+[22:59:35.678] [Dyson Robot] └─ <PLATFORM_CONFIG>.dysonAccount is missing
+[22:59:35.679] [PluginManager] Failed to start plugin matterbridge-dyson-robot: Invalid plugin configuration
+[22:59:36.431] [Matterbridge] The plugin matterbridge-dyson-robot is in error state.
+[22:59:36.431] [Matterbridge] The bridge will not start until the problem is solved to prevent the controllers from deleting all registered devices.

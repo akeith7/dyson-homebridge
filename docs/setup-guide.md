@@ -126,6 +126,8 @@ Run `scripts/doctor.sh` first. It checks the Mac, Node.js, Matterbridge, the ser
 
 | What you see in the log | What it means | What to do |
 |---|---|---|
+| dysonAccount is missing | The plugin has no MyDyson account yet. Expected right after setup. | Sign in (Step 4). |
+| The plugin matterbridge-dyson-robot is in error state | A plugin failed to start, so Matterbridge holds back the whole bridge. | Fix the error logged just before it, then restart. |
 | MyDyson account requires authorisation | The plugin hasn't signed in yet. | Sign in (Step 4). |
 | Check your email … containing an OTP code | Dyson emailed you a code. | Enter it, click SUBMIT CODE, then CONFIRM. |
 | MyDyson account access authorised; Restart Matterbridge | Sign-in worked. | Run `scripts/mb.sh restart`, then `scripts/mb.sh protect`. |

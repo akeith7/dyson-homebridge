@@ -98,6 +98,12 @@ check "check-log asks for the code"     contains "$out" "SUBMIT CODE"
 check "check-log port in use"           contains "$out" "using a port Matterbridge needs"
 check "check-log no devices yet"        contains "$out" "hasn't listed your MyDyson devices"
 
+out="$("$BASH" "$ROOT/scripts/check-log.sh" "$FIX/matterbridge-noconfig.log" 2>&1)"; rc=$?
+check "check-log no-config exit 1"      test "$rc" -eq 1
+check "check-log explains no account"   contains "$out" "has no MyDyson account yet"
+check "check-log explains error state"  contains "$out" "holds back the whole bridge"
+check "check-log points to START AUTH"  contains "$out" "click START AUTH"
+
 out="$("$BASH" "$ROOT/scripts/check-log.sh" "$FIX/matterbridge-paired.log")"
 check "check-log robot paired"          contains "$out" "paired with Home: DysonSpot+ScrubAi"
 out="$("$BASH" "$ROOT/scripts/check-log.sh" "$FIX/matterbridge.log" "$FIX/matterbridge-auth.log" 2>&1)"
