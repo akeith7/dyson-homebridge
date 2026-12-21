@@ -44,17 +44,22 @@ while IFS= read -r f; do
   [ -n "$f" ] || continue
   [ -r "$f" ] || continue
   if [ "$LINES_TO_READ" = "0" ]; then cat "$f"; else tail -n "$LINES_TO_READ" "$f"; fi
-done <<EOF | sed -E $'s/\033\\[[0-9;]*m//g' > "$TMP"
+done <<EOF | sed -E $'s/\033\\[[0-9;?]*[A-Za-z]//g; s/[[:space:]]+$//' > "$TMP"
 $FILES
 EOF
 if [ ! -s "$TMP" ]; then
   die "Nothing to read in:$(printf '%s' "$FILES" | tr '\n' ' '). Has Matterbridge started once?"
 fi
 
+# Matterbridge's own start lines. The plugin also logs "Starting
+# matterbridge-dyson-robot: Matterbridge is starting", later in the same
+# run, so the [Matterbridge] source is part of the match.
+MB_START_RE='\[Matterbridge\] ?Matterbridge (is starting|started at)'
+
 # Keep only the latest Matterbridge run, so messages that a restart has
 # since resolved don't show up as current problems.
 if [ "$ALL_RUNS" = "0" ]; then
-  start_line="$(grep -nE 'Matterbridge is starting|Matterbridge started at' "$TMP" | tail -n 1 | cut -d: -f1)"
+  start_line="$(grep -nE "$MB_START_RE" "$TMP" | tail -n 1 | cut -d: -f1)"
   if [ -n "$start_line" ]; then
     # Include the "is starting" line just before "started at".
     [ "$start_line" -gt 1 ] && start_line=$((start_line - 1))
@@ -75,7 +80,6 @@ action@@MyDyson account access authorised; Restart Matterbridge@@Sign-in worked.
 error@@MyDyson account token expired@@The saved MyDyson sign-in no longer works.@@Sign in again in the plugin config: START AUTH, then the emailed code.
 normal@@Too many requests@@Dyson'"'"'s servers are limiting sign-in attempts.@@Wait a few minutes before you try again.
 error@@is not in MyDyson account@@A device in the plugin config isn'"'"'t in your MyDyson account.@@Add the robot in the MyDyson app, or remove the device from the plugin config.
-error@@\(unsupported\)@@A device in your account isn'"'"'t supported by the plugin.@@Check the model in the device list above it. Update the plugin: scripts/setup.sh --upgrade
 note@@Spot\+Scrub Ai \(RB05\) is incomplete@@The plugin'"'"'s Spot+Scrub Ai support is experimental, built from another owner'"'"'s logs.@@Expected. Some warnings are normal. Report problems to matterbridge-dyson-robot with a redacted log.
 error@@Unexpected structure of Dyson cloud API response|Failed to parse Dyson cloud API response@@Dyson'"'"'s cloud sent a reply the plugin doesn'"'"'t accept, so it can'"'"'t load your devices.@@See "Dyson cloud reply" below for which field it rejected.
 note@@unrecognised by this plugin|Received unknown .*fault|Unexpected [^:]+: [A-Za-z]+ = '"'"'@@The robot sent something the plugin doesn'"'"'t recognize yet.@@Usually harmless with a Spot+Scrub. If something breaks, report it upstream with a redacted log.
@@ -130,7 +134,7 @@ if grep -qE 'Unexpected structure of Dyson cloud API response' "$TMP"; then
 fi
 
 printf '\n%sProgress%s\n' "$C_BOLD" "$C_RESET"
-if grep -q "Matterbridge started at" "$TMP"; then
+if grep -qE '\[Matterbridge\] ?Matterbridge started at' "$TMP"; then
   ok "Matterbridge started."
 else
   warn "No \"Matterbridge started\" line. Check scripts/mb.sh status."
@@ -159,7 +163,15 @@ if [ -n "$selected" ]; then
     [ -n "$model" ] || continue
     case "$status" in
       Supported) ok "  $model $product: supported" ;;
-      *) warn "  $model $product: not supported by $PLUGIN_NAME. Update it (scripts/setup.sh --upgrade); if it's still unsupported, report it upstream." ;;
+      *)
+        case "$model" in
+          # Robot vacuums and air treatment families the plugin covers.
+          RB*|TP*|HP*|PH*|BP*|DP*|AM*|HJ*)
+            warn "  $model $product: not supported by $PLUGIN_NAME. Update it (scripts/setup.sh --upgrade); if it's still unsupported, report it upstream."
+            found_error=1 ;;
+          *)
+            info "  $model $product: not a robot vacuum or air purifier, so it doesn't appear in Home. That's expected." ;;
+        esac ;;
     esac
   done <<DEVICES
 $devices
@@ -169,18 +181,29 @@ elif grep -qE 'Unexpected structure of Dyson cloud API response' "$TMP"; then
 else
   warn "The plugin hasn't listed your MyDyson devices yet. Sign in to MyDyson (docs/setup-guide.md, Step 4)."
 fi
-robot="$(grep -E 'Server node for .* is (not|already) commissioned' "$TMP" \
-  | grep -Ev "Server node for (Matterbridge|$PLUGIN_NAME) is" | tail -n 1 || true)"
-case "$robot" in *"already commissioned"*) robot_paired=1 ;; *) robot_paired=0 ;; esac
-if [ "$robot_paired" = "1" ]; then
-  robot_name="$(printf '%s' "$robot" | redact | sed -E 's/.*Server node for (.*) is already.*/\1/')"
-  ok "The robot is paired with Home: $robot_name"
-elif [ -n "$robot" ]; then
-  robot_name="$(printf '%s' "$robot" | redact | sed -E 's/.*Server node for (.*) is not.*/\1/')"
-  ok "The robot is ready to pair: $robot_name. Run scripts/mb.sh codes"
-else
+# Every robot node, with its latest pairing state, in the order they appear.
+robots="$(grep -E 'Server node for .* is (not|already) commissioned' "$TMP" \
+  | grep -Ev "Server node for (Matterbridge|$PLUGIN_NAME) is" \
+  | awk '{
+      name = $0; sub(/.*Server node for /, "", name); sub(/ is (not|already) commissioned.*/, "", name)
+      if (!(name in state)) order[++n] = name
+      state[name] = ($0 ~ /already commissioned/) ? "paired" : "open"
+    }
+    END { for (i = 1; i <= n; i++) print state[order[i]] "|" order[i] }' || true)"
+if [ -z "$robots" ]; then
   info "No robot node yet. It appears once the plugin finds the robot in your MyDyson account."
 fi
+while IFS='|' read -r robot_state robot_name; do
+  [ -n "$robot_name" ] || continue
+  robot_name="$(printf '%s' "$robot_name" | redact)"
+  if [ "$robot_state" = "paired" ]; then
+    ok "Robot paired with Home: $robot_name"
+  else
+    ok "Robot ready to pair: $robot_name. Run scripts/mb.sh codes"
+  fi
+done <<ROBOTS
+$robots
+ROBOTS
 # Air purifiers and other non-robot devices come through the main bridge.
 air="$(printf '%s\n' "${devices:-}" | grep -Ev '^RB' | grep 'Supported$' || true)"
 if [ -n "$air" ]; then

@@ -102,7 +102,7 @@ To print the robot's code, run:
 scripts/mb.sh codes
 ```
 
-It shows the robot's 11-digit manual code and a link that displays its QR code. It skips the code for the main **Matterbridge** bridge, which appears first in the log.
+It shows the robot's 11-digit manual code and a link that displays its QR code. It skips the code for the main **Matterbridge** bridge, which appears first in the log. If you have more than one robot, it shows a code for each one that isn't paired yet: add each robot separately.
 
 In Home, tap Add (+), then Add Accessory, then More options. Choose the robot (named after the robot in MyDyson), or tap "My Accessory Isn't Shown Here" and enter the manual code. Choose a room and a name, and the robot appears as a robot vacuum tile.
 
@@ -170,7 +170,7 @@ Run `scripts/doctor.sh` first. It checks the Mac, Node.js, Matterbridge, the ser
 | MyDyson account token expired | The saved sign-in stopped working. | Sign in again (Step 4). |
 | Too many requests | Dyson is limiting sign-in attempts. | Wait a few minutes. |
 | Unexpected structure of Dyson cloud API response | Dyson's cloud sent a value the plugin doesn't know yet, often from new robot firmware. | Run `scripts/check-log.sh` to see which field. For capabilities, see [New firmware capabilities](#new-firmware-capabilities). |
-| (unsupported) next to a device | The plugin doesn't support that model. | Run `scripts/setup.sh --upgrade`. If it's still unsupported, report it. |
+| (unsupported) next to a device | The plugin doesn't support that model. Other Dyson products, such as cordless vacuums and the WashG1, always show this. | For a robot or purifier, run `scripts/setup.sh --upgrade`, and if it's still unsupported, report it. For other products, nothing: they don't appear in Home. |
 | Support for Dyson Spot+Scrub Ai (RB05) is incomplete | The experimental-support notice. | Nothing: it appears at every start. |
 | … unrecognised by this plugin, or Received unknown … fault | The robot sent something the plugin doesn't know yet. | Usually harmless. Report it if something breaks. |
 | active fault | The robot has a fault, such as being stuck. | Check the robot and the MyDyson app, then clear the error. |

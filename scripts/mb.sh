@@ -31,44 +31,44 @@ need_toolchain() {
   [ -e "$MB" ] || die "Matterbridge isn't installed for $NODE. Run scripts/setup.sh first."
 }
 
-# Prints a pairing code from the log. "robot" (the default) finds the most
-# recent robot node and skips the bridges: Apple Home only takes a robot
-# vacuum as a standalone node. "bridge" finds the main Matterbridge bridge,
-# which carries air purifiers and other non-robot devices.
+# Prints pairing codes from the log. "robot" (the default) covers every
+# robot node and skips the bridges: Apple Home only takes a robot vacuum as
+# a standalone node. "bridge" covers the main Matterbridge bridge, which
+# carries air purifiers and other non-robot devices.
 print_codes() {
   local target="$1" log="${2:-$MB_LOG}"
   [ -r "$log" ] || die "Can't read $log. Has Matterbridge started once?"
-  local result
-  result="$(sed -E $'s/\033\\[[0-9;]*m//g' "$log" | awk -v want="$target" -v bridge="Matterbridge" -v plugin="$PLUGIN_NAME" '
+  local nodes
+  # One line per node, in order: state, name, manual code, QR link.
+  nodes="$(sed -E $'s/\033\\[[0-9;?]*[A-Za-z]//g; s/[[:space:]]+$//' "$log" \
+    | awk -v want="$target" -v bridge="Matterbridge" -v plugin="$PLUGIN_NAME" '
     function node_name(line,   s) {
       s = line; sub(/.*Server node for /, "", s); sub(/ is .*/, "", s); return s
     }
     function wanted(n) {
       return want == "bridge" ? n == bridge : (n != bridge && n != plugin)
     }
+    function remember(n) { if (!(n in state)) order[++count] = n }
     /Server node for .* is not commissioned/ {
-      n = node_name($0)
-      if (!wanted(n)) { cur = ""; next }
-      cur = n; name = n; state = "open"; qr = ""; code = ""; next
+      n = node_name($0); cur = ""
+      if (!wanted(n)) next
+      remember(n); cur = n; state[n] = "open"; code[n] = ""; qr[n] = ""; next
     }
     /Server node for .* is already commissioned/ {
-      n = node_name($0)
+      n = node_name($0); cur = ""
       if (!wanted(n)) next
-      cur = ""; name = n; state = "paired"; qr = ""; code = ""; next
+      remember(n); state[n] = "paired"; code[n] = ""; qr[n] = ""; next
     }
-    cur != "" && /QR Code URL:/ { qr = $0; sub(/.*QR Code URL: */, "", qr); next }
+    cur != "" && /QR Code URL:/ { s = $0; sub(/.*QR Code URL: */, "", s); qr[cur] = s; next }
     cur != "" && /Manual pairing code/ {
-      code = $0; sub(/.*Manual pairing code:? */, "", code); sub(/[^0-9].*/, "", code)
-      cur = ""; next
+      s = $0; sub(/.*Manual pairing code:? */, "", s); sub(/[^0-9].*/, "", s)
+      code[cur] = s; cur = ""; next
     }
-    END {
-      if (name == "") exit
-      print state; print name; print code; print qr
-    }
+    END { for (i = 1; i <= count; i++) { n = order[i]; print state[n] "|" n "|" code[n] "|" qr[n] } }
   ')"
   local label="Robot" what="the robot"
   [ "$target" = "bridge" ] && { label="Bridge"; what="the Matterbridge bridge"; }
-  if [ -z "$result" ]; then
+  if [ -z "$nodes" ]; then
     if [ "$target" = "bridge" ]; then
       warn "No Matterbridge bridge in $log yet. Restart Matterbridge, then try again."
     else
@@ -77,28 +77,35 @@ print_codes() {
     fi
     return 1
   fi
-  local state name code qr
-  state="$(printf '%s\n' "$result" | sed -n 1p)"
-  name="$(printf '%s\n' "$result" | sed -n 2p)"
-  code="$(printf '%s\n' "$result" | sed -n 3p)"
-  qr="$(printf '%s\n' "$result" | sed -n 4p)"
-  if [ "$state" = "paired" ]; then
-    ok "$name is already paired with a Matter controller, such as Apple Home."
-    info "To pair it again, remove it from Home first, then restart Matterbridge."
+  local state name code qr open=0
+  while IFS='|' read -r state name code qr; do
+    [ -n "$name" ] || continue
+    if [ "$state" = "paired" ]; then
+      ok "$name is already paired with a Matter controller, such as Apple Home."
+      continue
+    fi
+    open=$((open + 1))
+    printf '\n%s%-13s%s %s\n' "$C_BOLD" "$label:" "$C_RESET" "$name"
+    if [ "${#code}" -eq 11 ]; then
+      printf '%sManual code:%s  %s-%s-%s\n' "$C_BOLD" "$C_RESET" "${code:0:4}" "${code:4:3}" "${code:7:4}"
+    else
+      printf '%sManual code:%s  %s\n' "$C_BOLD" "$C_RESET" "${code:-not in log yet}"
+    fi
+    [ -n "$qr" ] && printf '%sQR code:%s      %s\n' "$C_BOLD" "$C_RESET" "$qr"
+  done <<NODES
+$nodes
+NODES
+  if [ "$open" -eq 0 ]; then
+    info "To pair one again, remove it from Home first, then restart Matterbridge."
     return 0
   fi
-  printf '%s%-13s%s %s\n' "$C_BOLD" "$label:" "$C_RESET" "$name"
-  if [ "${#code}" -eq 11 ]; then
-    printf '%sManual code:%s  %s-%s-%s\n' "$C_BOLD" "$C_RESET" "${code:0:4}" "${code:4:3}" "${code:7:4}"
-  else
-    printf '%sManual code:%s  %s\n' "$C_BOLD" "$C_RESET" "${code:-not in log yet}"
-  fi
-  [ -n "$qr" ] && printf '%sQR code:%s      %s\n' "$C_BOLD" "$C_RESET" "$qr"
-  printf '\nIn Home, tap Add (+), Add Accessory, More options, then choose %s or enter the manual code.\n' "$what"
+  printf '\nIn Home, tap Add (+), Add Accessory, More options, then choose %s or enter its manual code.\n' "$what"
   if [ "$target" = "bridge" ]; then
     printf 'Pair the bridge once: your air purifier, and any other non-robot Dyson devices, appear through it.\n'
+  else
+    [ "$open" -gt 1 ] && printf 'Add each robot separately, with its own code.\n'
   fi
-  printf 'Anyone with this code on your network can add %s. Don'"'"'t share it.\n' "$what"
+  printf 'Anyone with these codes on your network can add your devices. Don'"'"'t share them.\n'
 }
 
 cmd="${1:-}"

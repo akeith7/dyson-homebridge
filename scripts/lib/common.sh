@@ -267,9 +267,10 @@ plugin_dir() {
   printf '%s\n' "${MB_PLUGIN_DIR:-$NODE_BIN/../lib/node_modules/$PLUGIN_NAME}"
 }
 
-# Strip colors and the "[time] [source] " prefix from log lines.
+# Strip terminal codes, trailing whitespace and the "[time] [source] "
+# prefix from log lines.
 log_messages() {
-  sed -E $'s/\033\\[[0-9;]*m//g; s/^\\[[^]]*\\] \\[[^]]*\\] ?//' "$@"
+  sed -E $'s/\033\\[[0-9;?]*[A-Za-z]//g; s/[[:space:]]+$//; s/^\\[[^]]*\\] \\[[^]]*\\] ?//' "$@"
 }
 
 # The request and validation lines the plugin logs when a Dyson cloud reply
