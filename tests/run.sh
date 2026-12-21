@@ -132,18 +132,31 @@ check "codes fails without a robot"     eval "! \"\$BASH\" \"$ROOT/scripts/mb.sh
 # --- air purifiers -------------------------------------------------------------
 PUR="$FIX/matterbridge-purifier.log"
 out="$("$BASH" "$ROOT/scripts/check-log.sh" "$PUR" 2>&1)"
-check "devices: lists the robot"        contains "$out" "RB05 Dyson Spot+Scrub Ai: supported"
+check "devices: lists the robot"        contains "$out" "RB05-AA Dyson Spot+Scrub™ Ai: supported"
+check "devices: lists a second robot"   contains "$out" "RB03 Dyson 360 Vis Nav™: supported"
 check "devices: lists the purifier"     contains "$out" "PH04 Dyson Purifier Humidify + Cool™ Formaldehyde: supported"
 check "devices: skip the header row"    not_contains "$out" "Model Product Name"
-check "devices: flags unsupported"      contains "$out" "HJ10 Dyson HushJet Compact: not supported"
-check "devices: omit device names"      not_contains "$out" "Upstairs"
+check "devices: other products expected" contains "$out" "SV47-AA Dyson V15 Detect™: not a robot vacuum or air purifier"
+check "devices: WashG1 expected"        contains "$out" "WR01-AA Dyson WashG1™: not a robot vacuum or air purifier"
+check "devices: no error for those"     not_contains "$out" "ERROR"
+check "devices: omit device names"      not_contains "$out" '"Upstairs"'
+check "devices: count has no colon"     contains "$out" "3 devices selected"$'\n'
+check "devices: Matterbridge started"   contains "$out" "Matterbridge started."
+check "robots: first is paired"         contains "$out" "Robot paired with Home: Upstairs"
+check "robots: second ready to pair"    contains "$out" "Robot ready to pair: Downstairs"
+"$BASH" "$ROOT/scripts/check-log.sh" "$PUR" >/dev/null 2>&1; rc=$?
+check "devices: healthy account exit 0" test "$rc" -eq 0
+sed 's/SV47-AA/HJ10   /' "$PUR" > "$TMPHOME/hushjet.log"
+out="$("$BASH" "$ROOT/scripts/check-log.sh" "$TMPHOME/hushjet.log" 2>&1)"; rc=$?
+check "devices: flags unsupported purifier" contains "$out" "HJ10 Dyson V15 Detect™: not supported by"
+check "devices: unsupported purifier exit 1" test "$rc" -eq 1
 check "devices: omit serials"           not_contains "$out" "P9X-US-RHA1234A"
 check "devices: point to bridge code"   contains "$out" "scripts/mb.sh codes --bridge"
 # Stray control characters at line ends must not hide a device's status.
 sed $'s/$/\033[K\r/' "$PUR" > "$TMPHOME/junk.log"
 out="$("$BASH" "$ROOT/scripts/check-log.sh" "$TMPHOME/junk.log" 2>&1)"
 check "devices: robust to line junk"    contains "$out" "PH04 Dyson Purifier Humidify + Cool™ Formaldehyde: supported"
-check "devices: robot robust to junk"   contains "$out" "RB05 Dyson Spot+Scrub Ai: supported"
+check "devices: robot robust to junk"   contains "$out" "RB05-AA Dyson Spot+Scrub™ Ai: supported"
 out="$("$BASH" "$ROOT/scripts/check-log.sh" "$FIX/matterbridge.log" 2>&1)"
 check "devices: no purifier, no bridge" not_contains "$out" "codes --bridge"
 out="$("$BASH" "$ROOT/scripts/mb.sh" codes --bridge "$PUR")"
@@ -151,7 +164,9 @@ check "codes --bridge shows bridge"     contains "$out" "Bridge:       Matterbri
 check "codes --bridge shows its code"   contains "$out" "Manual code:  1111-222-3333"
 check "codes --bridge explains why"     contains "$out" "air purifier"
 out="$("$BASH" "$ROOT/scripts/mb.sh" codes "$PUR")"
-check "codes robot still paired"        contains "$out" "already paired"
+check "codes robot still paired"        contains "$out" "Upstairs is already paired"
+check "codes second robot's code"       contains "$out" "Manual code:  3497-011-2332"
+check "codes names the second robot"    contains "$out" "Robot:        Downstairs"
 check "codes robot skips bridge"        not_contains "$out" "1111"
 
 # --- Dyson cloud reply errors ------------------------------------------------
